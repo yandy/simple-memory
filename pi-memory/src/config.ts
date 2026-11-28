@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_CONFIG, defaultMemoryRoot, expandTilde, type MemoryConfig, mergeConfig } from "@yandy0725/memory-core";
@@ -133,12 +132,4 @@ export async function loadConfig(ctx: LoadConfigContext): Promise<LoadedConfig> 
 	}
 	cfg.memoryDir = expandTilde(cfg.memoryDir, ctx._platform ?? process.platform);
 	return { config: cfg, host: readPiHostConfig({ dream: hostDream }) };
-}
-
-/**
- * 2.x 的数据根（`~/.pi/memory`）。只用于迁移提示 —— core 对 `.pi` 一无所知，
- * 所以这条宿主知识留在 pi 这一侧（见 `legacy-hint.ts`）。
- */
-export function legacyMemoryRoot(home: string = homedir()): string {
-	return join(home, CONFIG_DIR_NAME, "memory");
 }

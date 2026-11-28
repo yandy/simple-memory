@@ -6,7 +6,7 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFakePi, DISK_INDEX, detectLegacyMemoryDirMock, fakeRegistry, LEGACY_TOPIC, readDreamMetaMock, resetWiringMocks, resolveMemoryDirMock, setupSession, uiCtx, uiWith } from "./helpers/wiring-harness";
+import { createFakePi, DISK_INDEX, detectMemoryRootMoveHintMock, fakeRegistry, LEGACY_TOPIC, readDreamMetaMock, resetWiringMocks, resolveMemoryDirMock, setupSession, uiCtx, uiWith } from "./helpers/wiring-harness";
 import memoryFactory from "../index";
 
 
@@ -22,9 +22,9 @@ describe("index wiring — /memory", () => {
 		await s.cleanup();
 	});
 
-	it("/memory appends the 2.x migration hint when the detector finds old data", async () => {
-		detectLegacyMemoryDirMock.mockResolvedValueOnce(
-			"Note: found pre-3.0 memories at /home/u/.pi/memory/local/x. Move them with:\n  mkdir -p /home/u/.local/share && mv /home/u/.pi/memory /home/u/.local/share/simple-memory",
+	it("/memory appends the Windows data-root hint when the detector finds old data", async () => {
+		detectMemoryRootMoveHintMock.mockResolvedValueOnce(
+			"Note: found memories from the previous Windows data root at C:\\Users\\u\\.local\\share\\simple-memory\\local\\x. Move them with:\n  New-Item -ItemType Directory -Force -Path 'C:\\Users\\u\\AppData\\Local\\simple-memory\\local' | Out-Null\n  Move-Item -LiteralPath 'C:\\Users\\u\\.local\\share\\simple-memory\\local\\x' 'C:\\Users\\u\\AppData\\Local\\simple-memory\\local\\x'",
 		);
 		const notify = vi.fn();
 		const { pi, commands, handlers } = createFakePi();
@@ -34,19 +34,20 @@ describe("index wiring — /memory", () => {
 		await commands["memory"].handler("", s.uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn(), setStatus: vi.fn() } }));
 
 		const lines = notify.mock.calls[0][0].split("\n");
-		// 状态块 7 行 + 一个空行 + 提示两行
-		expect(lines).toHaveLength(10);
+		// 状态块 7 行 + 一个空行 + 提示三行
+		expect(lines).toHaveLength(11);
 		expect(lines[7]).toBe("");
-		expect(lines[8]).toMatch(/^Note: found pre-3\.0 memories at /);
-		expect(lines[9]).toMatch(/^ {2}mkdir -p .*&& mv /);
-		// 提示必须带上解析出的新目录与两个根，否则用户照着抄会搬错地方
-		expect(detectLegacyMemoryDirMock).toHaveBeenCalledWith(
+		expect(lines[8]).toMatch(/^Note: found memories from the previous Windows data root at /);
+		expect(lines[9]).toMatch(/^ {2}New-Item -ItemType Directory -Force -Path /);
+		expect(lines[10]).toMatch(/^ {2}Move-Item -LiteralPath /);
+		expect(detectMemoryRootMoveHintMock).toHaveBeenCalledWith(
 			expect.objectContaining({ newDir: s.dir, cwd: expect.any(String) }),
 		);
-		expect(detectLegacyMemoryDirMock.mock.calls[0][0].legacyRoot).toMatch(/[./\\]\.pi[./\\]memory$/);
-		// newRoot 是**配置里的** memoryDir 根（`resolve(config.memoryDir)`），不是按 cwd 派生的
-		// 项目目录 —— 用户照着搬的时候必须搬到 agent 真正会去读的那个根。
-		expect(detectLegacyMemoryDirMock.mock.calls[0][0].newRoot).toBe(s.memoryDirRoot);
+		// previousRoot 必须是 core 算出来的 XDG 根（同一份公式），不是适配层抄一遍的字符串
+		expect(detectMemoryRootMoveHintMock.mock.calls[0][0].previousRoot).toMatch(
+			/[./\\]\.local[./\\]share[./\\]simple-memory$/,
+		);
+		expect(detectMemoryRootMoveHintMock.mock.calls[0][0].newRoot).toBe(s.memoryDirRoot);
 	});
 
 	it("/memory prints the 7-line status block with no hint when the detector finds nothing or throws", async () => {
@@ -56,14 +57,14 @@ describe("index wiring — /memory", () => {
 		await handlers["session_start"][0]({}, s.uiCtx());
 
 		// 阶段一：探测器报告「没有旧数据」
-		detectLegacyMemoryDirMock.mockResolvedValueOnce(null);
+		detectMemoryRootMoveHintMock.mockResolvedValueOnce(null);
 		await commands["memory"].handler("", s.uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn(), setStatus: vi.fn() } }));
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(notify.mock.calls[0][0].split("\n")).toHaveLength(7);
-		expect(notify.mock.calls[0][0]).not.toContain("pre-3.0");
+		expect(notify.mock.calls[0][0]).not.toContain("Move-Item");
 
 		// 阶段二：探测本身抛错 —— 提示不可用，但状态块（这个命令的交付物）必须照出
-		detectLegacyMemoryDirMock.mockRejectedValueOnce(new Error("git exploded"));
+		detectMemoryRootMoveHintMock.mockRejectedValueOnce(new Error("git exploded"));
 		await commands["memory"].handler("", s.uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn(), setStatus: vi.fn() } }));
 		expect(notify).toHaveBeenCalledTimes(2);
 		expect(notify.mock.calls[1][0].split("\n")).toHaveLength(7);

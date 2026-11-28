@@ -58,7 +58,7 @@ const mocks = vi.hoisted(() => ({
 	syncManifestWriteFailure: { current: null as Error | null },
 	readDreamMetaMock: vi.fn(),
 	writeDreamMetaMock: vi.fn().mockResolvedValue(undefined),
-	detectLegacyMemoryDirMock: vi.fn().mockResolvedValue(null),
+	detectMemoryRootMoveHintMock: vi.fn().mockResolvedValue(null),
 	createMemoryToolSpy: vi.fn(),
 	searchSessionsMock: vi.fn().mockResolvedValue(""),
 }));
@@ -195,8 +195,8 @@ vi.mock("../../src/memory-tool", async (importOriginal) => {
 	return { ...actual, createMemoryTool: mocks.createMemoryToolSpy };
 });
 
-vi.mock("../../src/legacy-hint", () => ({
-	detectLegacyMemoryDir: mocks.detectLegacyMemoryDirMock,
+vi.mock("../../src/data-root-hint", () => ({
+	detectMemoryRootMoveHint: mocks.detectMemoryRootMoveHintMock,
 }));
 
 vi.mock("../../src/session-search", () => ({
@@ -234,7 +234,7 @@ export const shouldNudgeMock = mocks.shouldNudgeMock;
 export const readRecordedMemoryIndexMock = mocks.readRecordedMemoryIndexMock;
 export const readDreamMetaMock = mocks.readDreamMetaMock;
 export const writeDreamMetaMock = mocks.writeDreamMetaMock;
-export const detectLegacyMemoryDirMock = mocks.detectLegacyMemoryDirMock;
+export const detectMemoryRootMoveHintMock = mocks.detectMemoryRootMoveHintMock;
 export const createMemoryToolSpy = mocks.createMemoryToolSpy;
 export const searchSessionsMock = mocks.searchSessionsMock;
 
@@ -259,7 +259,7 @@ export const DISK_INDEX = "- [SSH](ssh.md) — staging ssh config\n";
  *
  * **只含 mock 复位**：目录与配置 fixture 由 `setupSession()` 负责，每个用例自带一份临时磁盘状态，
  * 已不需要在这里复原任何全局对象。
- * `detectLegacyMemoryDirMock` 刻意不 reset：它靠逐条 `mockResolvedValueOnce` 驱动，
+ * `detectMemoryRootMoveHintMock` 刻意不 reset：它靠逐条 `mockResolvedValueOnce` 驱动，
  * reset 会清掉创建时设的默认 `null`，让「探测器没发现旧数据」的用例失去前提。
  */
 export function resetWiringMocks(): void {
