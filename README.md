@@ -29,11 +29,12 @@ You do not install `memory-core` yourself; both adapters depend on it.
 ## Where memory lives
 
 ```
-$XDG_DATA_HOME/simple-memory/<git|local>/<project>/
+<memoryDir>/<git|local>/<project>/
 ```
 
-`~/.local/share/simple-memory` when `XDG_DATA_HOME` is unset or relative. A repository with a remote
-lands in `git/<host__owner__repo>` (clones and worktrees share it); anything else in `local/<path>`.
+The default root is `$XDG_DATA_HOME/simple-memory` on Linux and macOS (`~/.local/share/simple-memory` when
+`XDG_DATA_HOME` is unset or relative) and `%LOCALAPPDATA%\simple-memory` on Windows. A repository with a
+remote lands in `git/<host__owner__repo>` (clones and worktrees share it); anything else in `local/<path>`.
 `memoryDir` overrides the root, but it is **per-harness configuration** — if you override it, override it
 in every harness, or sharing silently stops working.
 

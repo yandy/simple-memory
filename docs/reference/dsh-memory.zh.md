@@ -91,7 +91,7 @@ dsh plugin --profile web remove @yandy0725/dsh-memory
 - id: memory
   name: '@yandy0725/dsh-memory'
   config:
-    # memoryDir: ~/memories                                  # 可选；默认 $XDG_DATA_HOME/simple-memory
+    # memoryDir: ~/memories                                  # 可选；默认 $XDG_DATA_HOME/simple-memory（Windows：%LOCALAPPDATA%\simple-memory）
     defaults: { model: "deepseek-official/deepseek-flash" }   # dsh 特有："<provider>/<model>"
     autoSurfacing:
       enabled: true

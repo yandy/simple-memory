@@ -40,11 +40,13 @@ await store.addEntry({
 for (const entry of await store.listEntries()) console.log(entry.name, entry.description);
 ```
 
-`DEFAULT_CONFIG.memoryDir` is the shared root `$XDG_DATA_HOME/simple-memory`
-(`~/.local/share/simple-memory` when unset), and `resolveMemoryDir` turns it into this project's
-`<git|local>/<project>/`. The rule contains no host name and no platform branch, so every adapter computes
-the same directory independently. Adapters can also use `mergeConfig` for their own configuration files
-and `runTask` for autoSurfacing / extractMemories / dream.
+`DEFAULT_CONFIG.memoryDir` is the shared root — `$XDG_DATA_HOME/simple-memory` on Linux and macOS
+(`~/.local/share/simple-memory` when `XDG_DATA_HOME` is unset or relative), `%LOCALAPPDATA%\simple-memory`
+on Windows — and `resolveMemoryDir` turns it into this project's `<git|local>/<project>/`. The rule
+contains no host name, so every adapter computes the same directory independently;
+`defaultMemoryRoot(env, home, platform)` takes three parameters only for injection and unit tests.
+Adapters can also use `mergeConfig` for their own configuration files and `runTask` for autoSurfacing /
+extractMemories / dream.
 
 ## What lives here
 
