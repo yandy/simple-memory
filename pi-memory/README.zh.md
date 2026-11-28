@@ -74,10 +74,11 @@ pi install npm:@yandy0725/pi-memory
 ## 数据在哪
 
 ```
-$XDG_DATA_HOME/simple-memory/<git|local>/<project>/
+<memoryDir>/<git|local>/<project>/
 ```
 
-`XDG_DATA_HOME` 未设置或为相对路径时用 `~/.local/share/simple-memory`。磁盘格式（entry 的
+默认数据根：Linux 与 macOS 是 `$XDG_DATA_HOME/simple-memory`（`XDG_DATA_HOME` 未设置或为相对路径时用
+`~/.local/share/simple-memory`），Windows 是 `%LOCALAPPDATA%\simple-memory`。磁盘格式（entry 的
 frontmatter、`MEMORY.md`、`.lock`、`.backups/`）由 [memory-core](https://www.npmjs.com/package/@yandy0725/memory-core)
 定义，`memoryDir` 可以覆盖根目录 —— 但它是 per-harness 配置，用 dsh 时要在那边覆盖成同一个值。
 

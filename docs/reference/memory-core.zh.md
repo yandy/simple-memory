@@ -14,6 +14,9 @@
   sessions/            — headless 会话落盘目录，仅在开启 sessionPersistence 时使用
 ```
 
+Windows 上默认是 `%LOCALAPPDATA%\simple-memory\git\<host__owner__repo>\`（`LOCALAPPDATA` 未设置、空白或
+为相对路径时用 `<home>\AppData\Local\simple-memory`）；其余平台按 XDG：`$XDG_DATA_HOME/simple-memory`。
+
 ### Entry 文件
 
 ```yaml

@@ -27,20 +27,20 @@ import {
 	syncRootPath,
 	TASKS,
 	withFsRetry,
+	xdgMemoryRoot,
 } from "@yandy0725/memory-core";
 import { createPiHeadlessAgent } from "./src/agent-runner";
 import {
 	type LoadedConfig,
-	legacyMemoryRoot,
 	loadConfig,
 	type MemoryConfig,
 	modelConfigErrors,
 	pathConfigErrors,
 } from "./src/config";
+import { detectMemoryRootMoveHint } from "./src/data-root-hint";
 import { createPiTranscript } from "./src/host-transcript";
 import { readRecordedMemoryIndex } from "./src/index-source";
 import { applyIndexSection } from "./src/inject-pi";
-import { detectLegacyMemoryDir } from "./src/legacy-hint";
 import { createMemoryTool, type MemoryToolDeps, type MemoryToolOptions } from "./src/memory-tool";
 import { resolveModel } from "./src/model-resolver";
 import { readDreamMeta, shouldNudge, writeDreamMeta } from "./src/nudge";
@@ -1236,15 +1236,16 @@ export default function (pi: ExtensionAPI) {
 				}
 				if (syncError) summaryLines.push(...syncError.split("\n").map((error) => `- ${error}`));
 			}
-			// 2.x 数据根的迁移提示：只提示、不动数据。探测失败不得让 `/memory` 报错 ——
+			// Windows 数据根的迁移提示：只提示、不动数据。探测失败不得让 `/memory` 报错 ——
 			// 状态块本身才是这个命令的交付物。
 			try {
-				const hint = await detectLegacyMemoryDir({
+				const hint = await detectMemoryRootMoveHint({
 					newDir: dir,
 					// 必须是**配置生效后**的根（`resolveMemoryDir` 内部也是先 `resolve(config.memoryDir)`）：
-					// 用户配了自定义 memoryDir 时，指向 XDG 默认根会让他把记忆搬到 agent 永远不读的地方。
+					// 用户配了自定义 memoryDir 时，指向默认根会让他把记忆搬到 agent 永远不读的地方。
 					newRoot: resolve(config.memoryDir),
-					legacyRoot: legacyMemoryRoot(),
+					// 上一版默认根：只有 core 知道这条公式，适配层不许抄。
+					previousRoot: xdgMemoryRoot(),
 					cwd: ctx.cwd,
 				});
 				if (hint) summaryLines.push("", hint);

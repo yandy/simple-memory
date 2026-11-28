@@ -28,10 +28,11 @@ pi install npm:@yandy0725/pi-memory
 ## 记忆存在哪
 
 ```
-$XDG_DATA_HOME/simple-memory/<git|local>/<project>/
+<memoryDir>/<git|local>/<project>/
 ```
 
-`XDG_DATA_HOME` 未设置或为相对路径时用 `~/.local/share/simple-memory`。git 仓库按 remote 落到
+默认数据根：Linux 与 macOS 是 `$XDG_DATA_HOME/simple-memory`（`XDG_DATA_HOME` 未设置或为相对路径时用
+`~/.local/share/simple-memory`），Windows 是 `%LOCALAPPDATA%\simple-memory`。git 仓库按 remote 落到
 `git/<host__owner__repo>`（同一仓库的 clone 与 worktree 共享），其余按绝对路径落到 `local/<path>`。
 `memoryDir` 可以覆盖根目录，但它是**每个 harness 各自的配置** —— 要覆盖就在每个宿主里覆盖成同一个值，
 否则共享会静默失效。
