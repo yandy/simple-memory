@@ -89,6 +89,7 @@ export {
 	requiredModels,
 	syncConfigErrors,
 	taskModel,
+	xdgMemoryRoot,
 } from "./config.js";
 export type {
 	AutoSurfacingConfig,

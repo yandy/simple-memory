@@ -440,16 +440,28 @@ export function mergeConfig(base: MemoryConfig, overlay: unknown): MemoryConfig 
 }
 
 /**
- * 共享数据根。
+ * XDG 数据根：`$XDG_DATA_HOME/simple-memory`，未设置（或不是绝对路径）时 `<home>/.local/share/simple-memory`。
  *
- * 这是「跳 harness 共享同一份记忆」的地基：任何宿主都必须独立算出**同一个**目录，所以规则里
- * 既不能出现宿主名，也不能有平台分支 —— 所有平台走同一条 XDG 规则（不为 darwin/win32 开例外）。
+ * 单独抽出来是因为它不只被 `defaultMemoryRoot` 用：它同时是「上一版的数据根」的定义，
+ * 需要指出旧目录的地方都得用同一份公式，不能在别处抄一遍。
  *
  * `XDG_DATA_HOME` 是相对路径时按规范忽略：相对根会让「哪个项目用哪个目录」取决于 cwd，共享就失效了。
  * `env` 与 `home` 做成参数是为了可单测（沿用 `store/paths.ts` 的注入缝风格）。
  */
-export function defaultMemoryRoot(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+export function xdgMemoryRoot(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
 	const xdg = env.XDG_DATA_HOME?.trim();
 	const base = xdg && isAbsolute(xdg) ? xdg : join(home, ".local", "share");
 	return join(base, "simple-memory");
+}
+
+/**
+ * 共享数据根。
+ *
+ * 这是「跳 harness 共享同一份记忆」的地基：任何宿主都必须独立算出**同一个**目录，所以规则里
+ * 不能出现宿主名。
+ *
+ * `env` 与 `home` 做成参数是为了可单测（沿用 `store/paths.ts` 的注入缝风格）。
+ */
+export function defaultMemoryRoot(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+	return xdgMemoryRoot(env, home);
 }
