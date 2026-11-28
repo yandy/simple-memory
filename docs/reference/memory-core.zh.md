@@ -15,7 +15,7 @@
 ```
 
 Windows 上默认是 `%LOCALAPPDATA%\simple-memory\git\<host__owner__repo>\`（`LOCALAPPDATA` 未设置、空白或
-为相对路径时用 `<home>\AppData\Local\simple-memory`）；`XDG_DATA_HOME` 是显式覆盖，全平台优先。
+为相对路径时用 `<home>\AppData\Local\simple-memory`）；绝对路径的 `XDG_DATA_HOME` 是显式覆盖，全平台优先。
 
 ### Entry 文件
 

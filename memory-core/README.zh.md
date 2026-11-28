@@ -40,7 +40,7 @@ for (const entry of await store.listEntries()) console.log(entry.name, entry.des
 
 `DEFAULT_CONFIG.memoryDir` 是共享数据根 —— Linux 与 macOS 上是 `$XDG_DATA_HOME/simple-memory`
 （`XDG_DATA_HOME` 未设置或为相对路径时用 `~/.local/share/simple-memory`），Windows 上是
-`%LOCALAPPDATA%\simple-memory` —— `resolveMemoryDir` 把它解析成当前项目的 `<git|local>/<project>/`。
+`%LOCALAPPDATA%\simple-memory` —— 而 `resolveMemoryDir` 把它解析成当前项目的 `<git|local>/<project>/`。
 规则里没有宿主名，所以每个适配层独立算出的目录相同；`defaultMemoryRoot(env, home, platform)` 的三个
 参数只为注入与单测存在。适配层还可以用 `mergeConfig` 合并自己的配置，用 `runTask` 跑 autoSurfacing /
 extractMemories / dream。
