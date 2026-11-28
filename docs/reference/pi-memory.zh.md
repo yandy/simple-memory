@@ -48,7 +48,7 @@
 
 | 键 | 默认值 | 说明 |
 |-----|---------|------|
-| `memoryDir` | `$XDG_DATA_HOME/simple-memory`（默认 `~/.local/share/simple-memory`；Windows 默认 `%LOCALAPPDATA%\simple-memory`，但值为绝对路径时 `XDG_DATA_HOME` 在 Windows 上同样优先） | 所有记忆数据的根目录。`~`、`~/` 与（Windows 上）`~\` 会展开；相对路径按工作目录解析为绝对路径。**另一个平台**写法的值、空值，以及「根存在但不是目录」会在 `session_start` 变成一条配置错误（什么都不初始化），而不会静默换一个记忆库 |
+| `memoryDir` | `$XDG_DATA_HOME/simple-memory`（默认 `~/.local/share/simple-memory`；Windows 上是 `%LOCALAPPDATA%\simple-memory`） | 所有记忆数据的根目录。`~`、`~/` 与（Windows 上）`~\` 会展开；相对路径按工作目录解析为绝对路径。**另一个平台**写法的值、空值，以及「根存在但不是目录」会在 `session_start` 变成一条配置错误（什么都不初始化），而不会静默换一个记忆库 |
 | `memIndexMaxLines` | `200` | 写入口径：`MEMORY.md` 的最大非空行数（`# Memory Index` 头行与手写标题同样占额度，所以并不等于记忆条数） |
 | `memIndexMaxBytes` | `25600` | 写入口径：`MEMORY.md` 的最大字节数 |
 | `memIndexInjectMaxLines` | `50` | 注入口径：放进 `memory_index` section 的最大行数。窗口保留**最新**的行、丢弃**最旧**的行 —— 索引是纯时间序，窗口再小也不会藏住你刚写完的那条。**任一键写 `0` = 完全不注入索引**（section 保持空值） |

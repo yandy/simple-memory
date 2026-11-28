@@ -445,9 +445,9 @@ export function mergeConfig(base: MemoryConfig, overlay: unknown): MemoryConfig 
 /**
  * XDG 数据根：`$XDG_DATA_HOME/simple-memory`，未设置（或不是绝对路径）时 `<home>/.local/share/simple-memory`。
  *
- * 单独抽出来，是因为它有多个身份而不是 `defaultMemoryRoot` 的细节：Windows 之外所有平台的默认根、
- * Windows 上的显式覆盖面（设了 `XDG_DATA_HOME` 就优先），以及「上一版的数据根」—— 需要指出旧目录的
- * 地方都得用这一份公式，不能在别处抄一遍。
+ * 单独抽出来，是因为它有多个身份而不是 `defaultMemoryRoot` 的细节：非 Windows 平台的默认根，
+ * 以及「上一版的数据根」（Windows 上今天还在 `$XDG_DATA_HOME/simple-memory` 或
+ * `~/.local/share/simple-memory` 的人）。需要指出旧目录的地方都得用这一份公式，不能在别处抄一遍。
  *
  * `XDG_DATA_HOME` 是相对路径时按规范忽略：相对根会让「哪个项目用哪个目录」取决于 cwd，共享就失效了。
  * `env` 与 `home` 做成参数是为了可单测（沿用 `store/paths.ts` 的注入缝风格）。
@@ -458,19 +458,19 @@ export function xdgMemoryRoot(env: NodeJS.ProcessEnv = process.env, home: string
 	return join(base, MEMORY_DIR_NAME);
 }
 
-/** Windows 数据根：`%LOCALAPPDATA%\simple-memory`，缺失 / 空白 / 相对时回落 `<home>\AppData\Local\simple-memory`。 */
+/**
+ * Windows 数据根：`%LOCALAPPDATA%\simple-memory`，缺失 / 空白 / 相对时回落 `<home>\AppData\Local\simple-memory`。
+ */
 function windowsMemoryRoot(env: NodeJS.ProcessEnv, home: string): string {
 	const local = env.LOCALAPPDATA?.trim();
 	return join(local && isAbsolute(local) ? local : join(home, "AppData", "Local"), MEMORY_DIR_NAME);
 }
 
 /**
- * 平台默认根。两条平台规则（`xdgMemoryRoot` / `windowsMemoryRoot`）按 `platform` 选一条，
- * 叠加一条跨平台的优先级：`XDG_DATA_HOME` 是**显式覆盖**，全平台优先 —— Windows 上绕开它
- * 等于把设过它的人的记忆搬走。
+ * 平台默认根：一条平台规则就是一条，没有跨平台优先级 —— Windows 上没人设 XDG，
+ * 所以 `XDG_DATA_HOME` 在 win32 不参与计算；真设了的人由适配层的迁移提示接手（见 `xdgMemoryRoot`）。
  *
  * 这是「跨 harness 共享同一份记忆」的地基：任何宿主都必须独立算出**同一个**目录，所以规则里不能出现宿主名。
- * 平台只影响**默认根从哪个环境变量取**。
  *
  * 三个参数只为注入与单测存在（沿用 `store/paths.ts` 的注入缝风格）：纯字符串判断，不碰文件系统。
  */
@@ -479,7 +479,5 @@ export function defaultMemoryRoot(
 	home: string = homedir(),
 	platform: NodeJS.Platform = process.platform,
 ): string {
-	const xdg = env.XDG_DATA_HOME?.trim();
-	if (platform !== "win32" || (xdg && isAbsolute(xdg))) return xdgMemoryRoot(env, home);
-	return windowsMemoryRoot(env, home);
+	return platform === "win32" ? windowsMemoryRoot(env, home) : xdgMemoryRoot(env, home);
 }

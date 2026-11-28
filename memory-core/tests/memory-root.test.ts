@@ -73,20 +73,11 @@ describe("defaultMemoryRoot", () => {
 		);
 	});
 
-	// XDG_DATA_HOME 是显式覆盖，全平台优先 —— Windows 上忽略它等于把设过它的人的记忆搬走。
-	it("lets XDG_DATA_HOME win on win32 too", () => {
+	// Windows 上没有 XDG 惯例：即使写了绝对路径的 `XDG_DATA_HOME` 也不改变默认根。
+	// （真设了它的人由适配层的迁移提示接手：提示拿 `xdgMemoryRoot()` 算旧根，
+	// 恰好就是他今天实际在用的目录。）
+	it("ignores XDG_DATA_HOME on win32, even when it is absolute", () => {
 		expect(defaultMemoryRoot({ XDG_DATA_HOME: "/data", LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
-			join("/data", "simple-memory"),
-		);
-		// win32 上同样先 trim 再判绝对：带空白的值不能把 `%LOCALAPPDATA%` 的默认值顶回来。
-		expect(defaultMemoryRoot({ XDG_DATA_HOME: "  /data  ", LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
-			join("/data", "simple-memory"),
-		);
-	});
-
-	// 相对 XDG_DATA_HOME 在 win32 上同样不算覆盖：回落到 LOCALAPPDATA。
-	it("falls back to LOCALAPPDATA when XDG_DATA_HOME is relative on win32", () => {
-		expect(defaultMemoryRoot({ XDG_DATA_HOME: "data", LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
 			join("/local", "simple-memory"),
 		);
 	});
@@ -125,14 +116,11 @@ describe("defaultMemoryRoot", () => {
 	});
 
 	it("defaults to the real environment, home and platform", () => {
-		const xdg = process.env.XDG_DATA_HOME?.trim();
 		const local = process.env.LOCALAPPDATA?.trim();
 		const expected =
-			xdg && isAbsolute(xdg)
-				? join(xdg, "simple-memory")
-				: process.platform === "win32"
-					? join(local && isAbsolute(local) ? local : join(homedir(), "AppData", "Local"), "simple-memory")
-					: join(homedir(), ".local", "share", "simple-memory");
+			process.platform === "win32"
+				? join(local && isAbsolute(local) ? local : join(homedir(), "AppData", "Local"), "simple-memory")
+				: xdgMemoryRoot();
 		expect(defaultMemoryRoot()).toBe(expected);
 	});
 });
