@@ -80,6 +80,13 @@ describe("defaultMemoryRoot", () => {
 		);
 	});
 
+	// 相对 XDG_DATA_HOME 在 win32 上同样不算覆盖：回落到 LOCALAPPDATA。
+	it("falls back to LOCALAPPDATA when XDG_DATA_HOME is relative on win32", () => {
+		expect(defaultMemoryRoot({ XDG_DATA_HOME: "data", LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
+			join("/local", "simple-memory"),
+		);
+	});
+
 	it("uses LOCALAPPDATA on win32", () => {
 		expect(defaultMemoryRoot({ LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
 			join("/local", "simple-memory"),
@@ -92,6 +99,13 @@ describe("defaultMemoryRoot", () => {
 				join("/home/u", "AppData", "Local", "simple-memory"),
 			);
 		}
+	});
+
+	// Windows 形状的 home：平台参数决定公式，`home` 只是拼接的基址（`join()` 用 runner 自身的语义）。
+	it("puts a Windows-shaped home under AppData/Local on win32", () => {
+		expect(defaultMemoryRoot({}, "C:\\Users\\u", "win32")).toBe(
+			join("C:\\Users\\u", "AppData", "Local", "simple-memory"),
+		);
 	});
 
 	it("trims a valid LOCALAPPDATA and ignores it on non-Windows platforms", () => {
