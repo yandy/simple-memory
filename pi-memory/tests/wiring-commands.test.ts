@@ -7,6 +7,9 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakePi, DISK_INDEX, detectMemoryRootMoveHintMock, fakeRegistry, LEGACY_TOPIC, readDreamMetaMock, resetWiringMocks, resolveMemoryDirMock, setupSession, uiCtx, uiWith } from "./helpers/wiring-harness";
+// 必须排在 harness 之后（harness 注册 `vi.mock`）：这里要拿到的是 core 的真实 `xdgMemoryRoot`，
+// harness 的 memory-core mock 是 `...actual` 展开，所以这个 specifier 解析到真实现而不是替身。
+import { xdgMemoryRoot } from "@yandy0725/memory-core";
 import memoryFactory from "../index";
 
 
@@ -31,6 +34,12 @@ describe("index wiring — /memory", () => {
 		memoryFactory(pi as any);
 		await handlers["session_start"][0]({}, s.uiCtx());
 
+		// 上一版默认根（XDG）在这里钉成一个**非默认**值：这样「走 core 的公式」与「手写常量」结果不同，
+		// 断言才能区分两者；同时也不再依赖 runner 真实的 `XDG_DATA_HOME`。
+		// stub 由 `afterEach` → `s.cleanup()` 里的 `vi.unstubAllEnvs()` 收掉。
+		const xdgBase = join(s.dir, "xdg-data");
+		vi.stubEnv("XDG_DATA_HOME", xdgBase);
+
 		await commands["memory"].handler("", s.uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn(), setStatus: vi.fn() } }));
 
 		const lines = notify.mock.calls[0][0].split("\n");
@@ -43,10 +52,10 @@ describe("index wiring — /memory", () => {
 		expect(detectMemoryRootMoveHintMock).toHaveBeenCalledWith(
 			expect.objectContaining({ newDir: s.dir, cwd: expect.any(String) }),
 		);
-		// previousRoot 必须是 core 算出来的 XDG 根（同一份公式），不是适配层抄一遍的字符串
-		expect(detectMemoryRootMoveHintMock.mock.calls[0][0].previousRoot).toMatch(
-			/[./\\]\.local[./\\]share[./\\]simple-memory$/,
-		);
+		// previousRoot 必须是 core 算出来的那个根（同一份公式），不是适配层抄一遍的字符串：
+		// `toBe(xdgMemoryRoot())` 与环境无关，`toBe(join(xdgBase, ...))` 钉住「确实读了 XDG」而不是写死默认根。
+		expect(detectMemoryRootMoveHintMock.mock.calls[0][0].previousRoot).toBe(xdgMemoryRoot());
+		expect(detectMemoryRootMoveHintMock.mock.calls[0][0].previousRoot).toBe(join(xdgBase, "simple-memory"));
 		expect(detectMemoryRootMoveHintMock.mock.calls[0][0].newRoot).toBe(s.memoryDirRoot);
 	});
 
@@ -61,7 +70,9 @@ describe("index wiring — /memory", () => {
 		await commands["memory"].handler("", s.uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn(), setStatus: vi.fn() } }));
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(notify.mock.calls[0][0].split("\n")).toHaveLength(7);
-		expect(notify.mock.calls[0][0]).not.toContain("Move-Item");
+		// 负例的锚点是提示首行与命令名：只查 `Move-Item` 会漏掉只剩 Note/New-Item 的残缺提示。
+		expect(notify.mock.calls[0][0]).not.toMatch(/^Note: found memories/m);
+		expect(notify.mock.calls[0][0]).not.toContain("New-Item");
 
 		// 阶段二：探测本身抛错 —— 提示不可用，但状态块（这个命令的交付物）必须照出
 		detectMemoryRootMoveHintMock.mockRejectedValueOnce(new Error("git exploded"));
