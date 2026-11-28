@@ -224,7 +224,7 @@ describe("neutrality: the gate detects violations", () => {
 			"a.ts": [
 				"// 适配层的另一半钉在 pi-memory/tests/config-paths.test.ts",
 				"// 语义与 pi 的 withFileMutationQueue（@earendil-works/pi-coding-agent）逐条一致",
-				"// 记忆根是 $XDG_DATA_HOME/simple-memory，不是任何宿主的目录",
+				"// 记忆根是各平台自己的数据目录，不是任何宿主的目录",
 				'// 相对路径配置（如 `"./memory"`）会固化成绝对路径',
 				'import { MemoryStore } from "./store/memory-store.js";',
 				"// memoryDir 与 MEMORY.md 都是本包自己的名字",

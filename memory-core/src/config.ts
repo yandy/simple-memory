@@ -458,10 +458,23 @@ export function xdgMemoryRoot(env: NodeJS.ProcessEnv = process.env, home: string
  * 共享数据根。
  *
  * 这是「跳 harness 共享同一份记忆」的地基：任何宿主都必须独立算出**同一个**目录，所以规则里
- * 不能出现宿主名。
+ * 不能出现宿主名。平台只影响**默认值从哪个环境变量取**：
  *
- * `env` 与 `home` 做成参数是为了可单测（沿用 `store/paths.ts` 的注入缝风格）。
+ * - win32：`%LOCALAPPDATA%\simple-memory`，缺失 / 不是绝对路径时回落 `<home>\AppData\Local\simple-memory`；
+ * - 其余平台：`$XDG_DATA_HOME/simple-memory`，未设置时 `~/.local/share/simple-memory`（见 `xdgMemoryRoot`）。
+ *
+ * `XDG_DATA_HOME` 是**显式覆盖**，全平台优先 —— Windows 上绕开它等于把设过它的人的记忆搬走。
+ *
+ * 三个参数只为注入与单测存在（沿用 `store/paths.ts` 的注入缝风格）：纯字符串判断，不碰文件系统。
  */
-export function defaultMemoryRoot(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
-	return xdgMemoryRoot(env, home);
+export function defaultMemoryRoot(
+	env: NodeJS.ProcessEnv = process.env,
+	home: string = homedir(),
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const xdg = env.XDG_DATA_HOME?.trim();
+	// 显式覆盖优先：Windows 上也一样。
+	if (platform !== "win32" || (xdg && isAbsolute(xdg))) return xdgMemoryRoot(env, home);
+	const local = env.LOCALAPPDATA?.trim();
+	return join(local && isAbsolute(local) ? local : join(home, "AppData", "Local"), "simple-memory");
 }
