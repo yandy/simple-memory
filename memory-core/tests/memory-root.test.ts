@@ -78,6 +78,10 @@ describe("defaultMemoryRoot", () => {
 		expect(defaultMemoryRoot({ XDG_DATA_HOME: "/data", LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
 			join("/data", "simple-memory"),
 		);
+		// win32 上同样先 trim 再判绝对：带空白的值不能把 `%LOCALAPPDATA%` 的默认值顶回来。
+		expect(defaultMemoryRoot({ XDG_DATA_HOME: "  /data  ", LOCALAPPDATA: "/local" }, "/home/u", "win32")).toBe(
+			join("/data", "simple-memory"),
+		);
 	});
 
 	// 相对 XDG_DATA_HOME 在 win32 上同样不算覆盖：回落到 LOCALAPPDATA。
