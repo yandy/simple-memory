@@ -69,17 +69,20 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 
 ## CI 分层
 
-`.github/workflows/test.yml` 先用一个 `changes` job（`dorny/paths-filter`）判出三个输出，再把其余 job 挂在
+`.github/workflows/test.yml` 先用一个 `changes` job（`dorny/paths-filter`）判出两个输出，再把其余 job 挂在
 它们上面：
 
 | 输出 | 命中条件 | 打开哪些 job |
 |---|---|---|
 | `code` | 任何非 `.md`、非 `docs/` 的改动 | `test`（ubuntu + windows：`typecheck` / `lint` / `vitest`） |
 | `artifact` | 源码、`package.json`、构建与打包配置、`scripts/`、`LICENSE`、随包发布的 README、`dsh-memory/cordis.patch.yml`、CI 自身 | `test-dist`、`workspace-smoke`、`pack-smoke`、以及 push 到 main 时的 `registry-smoke` |
-| `manifest` | 根目录与三个 workspace 的 `package.json`，以及 `pnpm-lock.yaml` 与 `pnpm-workspace.yaml` | `lockfile-sync` |
 
-只改仓库级文档（`docs/**` 与根目录的 `*.md`）时三个输出全为 false，只剩 `changes` 跑 —— 这些改动不触发
+只改仓库级文档（`docs/**` 与根目录的 `*.md`）时两个输出全为 false，只剩 `changes` 跑 —— 这些改动不触发
 任何测试。只改 `*/tests/**` 会跑 `code` 那一档（含 Windows），但不跑任何冒烟。
+
+锁文件不单独设 job：每个安装步骤都是 `require-lockfile: true`（等价于 `pnpm install --frozen-lockfile`），
+清单里的依赖范围、`pnpm-workspace.yaml` 的 `overrides`、`packageManager` 钉的 pnpm 版本，任一与
+`pnpm-lock.yaml` 不一致都会在那一步直接失败（各有自己的报错文案）。
 
 随包发布的 README（`*/README*.md`）与 `dsh-memory/cordis.patch.yml` 是另一档：它们不跑代码测试（`code`
 仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、`assert-pack-manifest` 要求它

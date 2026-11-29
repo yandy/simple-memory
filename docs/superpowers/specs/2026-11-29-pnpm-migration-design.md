@@ -15,8 +15,8 @@
 
 - 一份锁文件（`pnpm-lock.yaml`）、一处工作区定义（`pnpm-workspace.yaml`）。
 - `node_modules` 用 pnpm 默认布局（isolated，不 hoist）：哪个包 import 了没声明的东西，就失败。
-- 现有闸门一个不少地继续跑：三道 `check:*`、`test-dist`、`workspace-smoke`、`registry-smoke`、
-  `pack-smoke`、`lockfile-sync`。
+- 现有闸门继续跑：三道 `check:*`、`test-dist`、`workspace-smoke`、`registry-smoke`、`pack-smoke`。
+  （`lockfile-sync` 不在这份名单里：它那一层已由安装步骤的 frozen 校验接管，见 D9。）
 - 文档里所有面向使用者的命令都是 pnpm。
 
 非目标：
@@ -65,8 +65,8 @@
 | D6 | `npm pack -w X --json` → `pnpm -C X pack --pack-destination <dir> --json`；`npm view` → `pnpm view`；干净目录里 `npm install <tgz>` → `pnpm add <tgz>` | 一一对应，且都不再依赖根 `workspaces` 字段 |
 | D7 | 两个消费 `pack --json` 的脚本共用一个「取 stdout 里最后一个 JSON 对象」的解析 helper | 实测 pnpm 把生命周期脚本的 stdout 排在 JSON 之前，直接 parse 会炸 |
 | D8 | `publish.yml` 改 `pnpm install --frozen-lockfile` + `pnpm -F @yandy0725/<pkg> publish --provenance --access public --no-git-checks` | 保留 OIDC + 顺序闸门不变；`--access public` 显式化（scoped 包） |
-| D9 | `lockfile-sync` 改 `pnpm install --lockfile-only` + `git diff --exit-code -- pnpm-lock.yaml` | 同一道闸门，换锁文件 |
-| D10 | `paths-filter` 的 `artifact` 与 `manifest` 两份清单里 `package-lock.json` → `pnpm-lock.yaml`，并新增 `pnpm-workspace.yaml` | 工作区定义与 registry 配置同样能改变装到的东西；漏加是静默少跑 |
+| D9 | **删掉 `lockfile-sync` job** | 它原本的职能已被每个安装步骤的 `require-lockfile: true`（= `--frozen-lockfile`）接管：依赖范围、`overrides`、`packageManager` 版本三类漂移都会被它直接失败（三条均已实测）。再留一份就没有独立的证据来源了 |
+| D10 | `paths-filter` 的 `artifact` 清单里 `package-lock.json` → `pnpm-lock.yaml`，并新增 `pnpm-workspace.yaml`；`manifest` 输出与它一起删除 | 工作区定义与解析设置同样能改变装到的东西；漏加是静默少跑。`manifest` 只服务已删的 `lockfile-sync` |
 | D11 | 版本 bump 不再用 `npm version`：直接改包 `package.json` 的 `version`，实测锁文件是否需要跟着改 | pnpm 12 的 `pnpm version` 是 change-intent 发布流，与现有「手写版本号 + `gh release create`」不是一回事 |
 | D12 | `dependabot.yml` 的 `package-ecosystem: npm` 不动 | dependabot 的 npm 生态本身就认 `pnpm-lock.yaml` |
 | D13 | `allowBuilds` 里把 `@google/genai` 与 `protobufjs` 显式写成 `false` | 前者安装期唯一的钩子是 `preinstall: echo`，后者的 `postinstall` 只在依赖方声明 `versionScheme` 时打一条警告；都不产出运行期需要的东西。写 `false` 而不是放宽 `strictDepBuilds`，将来的新依赖仍会挡住 install |
@@ -113,6 +113,12 @@
 - **`smoke:workspace` 在本机 Windows 只能跑到第 3 条断言**：`registry-smoke-runtime.mjs` 用
   `XDG_DATA_HOME` 校默认数据根，而 Windows 的默认根是 `%LOCALAPPDATA%`（既有行为）。两个冒烟 job 只在
   ubuntu 跑，所以这不是回归；pack + `pnpm add` + 解析路径那三步在本机已手工跑通。
+- **`--frozen-lockfile` 覆盖了原 `lockfile-sync` 的全部职能**（三条实测，都是“改掉配置/清单但不重生锁文件”）：
+  依赖范围变 → `specifiers in the lockfile don't match specifiers in package.json`；加 `overrides` →
+  `current "overrides" configuration doesn't match the value found in the lockfile`；换 `packageManager`
+  版本 → `Cannot update packageManagerDependencies with "frozen-lockfile" because the lockfile is not up to date`。
+- **registry 冒烟探针不能依赖 npm 的 hoist**：isolated 布局下 core 是适配层的传递依赖，装在安装根的探针
+  import 不到（#38 的起因）。改为在适配层目录里放临时 shim，由 Node 按适配层自己的规则 resolve。
 
 ## 验证
 
@@ -120,8 +126,8 @@
 `MEMORY_CORE_FROM_DIST=1` 下的测试、`pnpm run smoke:workspace`、两个包的 pack 清单断言 + 干净目录安装冒烟；
 `pnpm install --lockfile-only` 后 `git diff --exit-code -- pnpm-lock.yaml` 为空。
 
-PR 上：`test`（ubuntu + windows）、`test-dist`、`workspace-smoke`、`pack-smoke`（20.16 + 24）全绿；
-`lockfile-sync` 绿。`registry-smoke` 只在 main 跑。
+PR 上：`test`（ubuntu + windows）、`test-dist`、`workspace-smoke`、`pack-smoke`（20.16 + 24）全绿。
+`registry-smoke` 只在 main 跑。
 
 ## 留给建造者
 

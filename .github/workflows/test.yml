@@ -7,8 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  # 分级闸门：算出这次改动能不能碰代码、能不能换产物，后面的 job 用 if 挂在这三个输出上。
-  # 只改 `**/*.md` / `docs/**` 时三个输出全为 false，只剩这个 job 跑 —— 它就是 docs-only 的结论。
+  # 分级闸门：算出这次改动能不能碰代码、能不能换产物，后面的 job 用 if 挂在这两个输出上。
+  # 只改 `**/*.md` / `docs/**` 时两个输出全为 false，只剩这个 job 跑 —— 它就是 docs-only 的结论。
   # predicate-quantifier: some-with-excludes —— 文件命中任一正向规则且不命中任何排除规则才算数，
   # 否则 `code: ['**', '!**/*.md', ...]` 里的排除规则会被默认的 'some' 语义当成「也算命中」。
   changes:
@@ -19,7 +19,6 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       artifact: ${{ steps.filter.outputs.artifact }}
-      manifest: ${{ steps.filter.outputs.manifest }}
     steps:
       # PR 事件走 REST API 不需要 checkout；push 到 main 时 paths-filter 用 git diff 算改动，
       # 深度不足会把「全部文件都算改动」当结果（全量跑，浪费但不漏）。仓库小，直接全历史。
@@ -60,28 +59,6 @@ jobs:
               - "*/src/**"
               - "*/index.ts"
               - ".github/workflows/**"
-            # 只影响依赖图：package.json 的 deps 变了 lockfile 就该跟着变。
-            manifest:
-              - "package.json"
-              - "*/package.json"
-              - "pnpm-lock.yaml"
-              - "pnpm-workspace.yaml"
-
-  lockfile-sync:
-    needs: changes
-    if: needs.changes.outputs.manifest == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      # install: false —— 这个 job 只需要 pnpm 本身，不装 node_modules。
-      - uses: pnpm/setup@v3
-        with:
-          runtime: node@24
-          install: false
-      - name: Verify pnpm-lock.yaml is in sync
-        run: |
-          pnpm install --lockfile-only
-          git diff --exit-code -- pnpm-lock.yaml
 
   test:
     needs: changes
