@@ -6,12 +6,11 @@
 //   entry: 适配层的 main 或 exports["."].default
 //   source: "registry" | "workspace"——只影响报告措辞，不影响断言。
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DEFAULT_CONFIG, MemoryStore } from "@yandy0725/memory-core";
 
 const [versionsJson, label, entry, source = "registry"] = process.argv.slice(2);
 assert.ok(versionsJson && label && entry, "usage: node registry-smoke-runtime.mjs <versions-json> <label> <entry> <source>");
@@ -19,20 +18,44 @@ assert.ok(source === "registry" || source === "workspace", `unknown smoke source
 /** 适配层声明的范围在 registry 上命中的那些版本（由驱动脚本查好传进来，避免在这里再写一个 semver）。 */
 const expected = JSON.parse(versionsJson);
 
-// 1. 解析路径：必须落在干净目录内的 node_modules，而不是本仓的 workspace 符号链接。
+// 1. 解析路径：必须落在干净目录内，而不是本仓的 workspace 符号链接。
+//
+// core 的解析要交给**适配层自己**：registry 模式下装进干净目录的只有适配层 tarball，core 是它的传递
+// 依赖。npm 会把它拍平到安装根，pnpm 的 isolated 布局只放进适配层自己的 node_modules，所以从安装根
+// import 会 ERR_MODULE_NOT_FOUND（npm → pnpm 迁移时真踩过）。不自己拼路径：在适配层目录里放一个临时
+// shim，让 Node 的模块解析器按它自己的规则走。
 const installer = process.cwd();
-const coreEntry = import.meta.resolve("@yandy0725/memory-core");
-assert.ok(coreEntry.startsWith("file:"), `解析结果不是文件 URL：${coreEntry}`);
-const corePath = resolve(fileURLToPath(coreEntry));
+const packageDir = join(installer, "node_modules", ...label.split("/"));
+const shimPath = join(packageDir, "registry-smoke-core-shim.mjs");
+writeFileSync(
+	shimPath,
+	'export * from "@yandy0725/memory-core";\nexport const coreEntry = import.meta.resolve("@yandy0725/memory-core");\n',
+);
+let core;
+try {
+	core = await import(pathToFileURL(shimPath).href);
+} catch (error) {
+	throw new Error(`${label}: 按适配层自己的依赖解析不到 @yandy0725/memory-core（${error.message}）`);
+} finally {
+	rmSync(shimPath, { force: true });
+}
+const { DEFAULT_CONFIG, MemoryStore } = core;
+const corePath = resolve(fileURLToPath(core.coreEntry));
 assert.ok(
 	corePath.startsWith(installer + sep),
 	`@yandy0725/memory-core 解析到了 ${relative(installer, corePath) || corePath}，不在干净目录 ${installer} 内`,
 );
 
+// 包根：从入口向上找第一个 package.json（core 的 exports 不叫 ./package.json，不能直接 resolve 它）。
+let coreRoot = dirname(corePath);
+while (!existsSync(join(coreRoot, "package.json"))) {
+	const parent = dirname(coreRoot);
+	assert.notEqual(parent, coreRoot, `@yandy0725/memory-core 的包根找不到（入口 ${corePath}）`);
+	coreRoot = parent;
+}
+
 // 2. 版本：装上的必须就是适配层声明的范围命中的那个，不能是本仓的 workspace 版本。
-const installed = JSON.parse(
-	await readFile(join(installer, "node_modules", "@yandy0725", "memory-core", "package.json"), "utf8"),
-).version;
+const installed = JSON.parse(await readFile(join(coreRoot, "package.json"), "utf8")).version;
 assert.ok(
 	expected.includes(installed),
 	`装上的 @yandy0725/memory-core@${installed} 不在${
@@ -63,7 +86,6 @@ assert.match(await store.readIndex(), /^- \[registry-smoke\]\(.+\.md\) — regis
 //    所以这一步同时证明「dist 里的 import 能在运行时按 registry 解析」。以 TS 源码发布的包
 //    （pi-memory）由宿主加载器剥类型，node 这里只验证入口文件真的在 tarball 里。
 //    入口相对**包目录**（node_modules/<label>/），不是安装根目录。
-const packageDir = join(installer, "node_modules", ...label.split("/"));
 const entryPath = join(packageDir, entry);
 assert.ok(existsSync(entryPath), `${label}: tarball 里没有入口 ${entry}`);
 let entryNote = "TS 入口（由宿主加载器编译）";
