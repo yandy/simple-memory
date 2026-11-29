@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_CONFIG, MemoryStore } from "@yandy0725/memory-core";
 
 const [versionsJson, label, entry, source = "registry"] = process.argv.slice(2);
@@ -23,7 +23,7 @@ const expected = JSON.parse(versionsJson);
 const installer = process.cwd();
 const coreEntry = import.meta.resolve("@yandy0725/memory-core");
 assert.ok(coreEntry.startsWith("file:"), `解析结果不是文件 URL：${coreEntry}`);
-const corePath = resolve(new URL(coreEntry).pathname);
+const corePath = resolve(fileURLToPath(coreEntry));
 assert.ok(
 	corePath.startsWith(installer + sep),
 	`@yandy0725/memory-core 解析到了 ${relative(installer, corePath) || corePath}，不在干净目录 ${installer} 内`,

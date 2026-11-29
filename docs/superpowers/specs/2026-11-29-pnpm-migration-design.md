@@ -105,7 +105,14 @@
   `@pnpm/exe.*` 各平台包，所以钉的版本必须在该 registry 上存在：`12.24.0` 在 npmjs 上有、在 npmmirror 上
   还没有（镜像滞后），所以钉的是本机已可解析的 `12.23.0`。
 - **本机测试基线**：`git` 子进程在沙箱里被拦，`memory-core` 的 `paths`/`fs-lock`/`fs-retry` 等用例在**改前的
-  npm 工作树里同样失败**，因此本机绿/红不作为判据，CI 才是。
+  npm 工作树里同样失败**，因此本机绿/红不作为判据，CI 才是。逐包对比（pnpm 工作树 vs npm 工作树）：
+  `memory-core` 27 failed / 860、`pi-memory` 13 / 332 完全一致，`dsh-memory` 13 / 346（npm 是 14 / 346）。
+- **`workspaces` 字段曾是开发期闸门的成员来源**：`check-host-deps` 与 `check-memory-core-deps` 都读根
+  `package.json` 的 `workspaces`，删字段后两者都变成「0 个 workspace」**静默通过**（实测输出）。现在两边
+  统一走 `scripts/workspace-packages.mjs`，从 `pnpm-workspace.yaml` 读成员，读不到就报错而不是返回空数组。
+- **`smoke:workspace` 在本机 Windows 只能跑到第 3 条断言**：`registry-smoke-runtime.mjs` 用
+  `XDG_DATA_HOME` 校默认数据根，而 Windows 的默认根是 `%LOCALAPPDATA%`（既有行为）。两个冒烟 job 只在
+  ubuntu 跑，所以这不是回归；pack + `pnpm add` + 解析路径那三步在本机已手工跑通。
 
 ## 验证
 

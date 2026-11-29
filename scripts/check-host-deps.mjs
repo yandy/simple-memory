@@ -24,6 +24,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workspaceDirs } from "./workspace-packages.mjs";
 
 /** 宿主在运行时提供的包（对齐 pi-coding-agent 的 HOST_PROVIDED_EXTENSION_PACKAGES）。 */
 const HOST_PROVIDED_PACKAGES = new Set([
@@ -114,11 +115,10 @@ function collectHostImports(files) {
 	return [...imported].sort();
 }
 
-const rootPkg = readJson(join(repoRoot, "package.json"));
 const problems = [];
 let checkedCount = 0;
 
-for (const workspace of rootPkg.workspaces ?? []) {
+for (const workspace of workspaceDirs()) {
 	const workspaceDir = join(repoRoot, workspace);
 	if (!existsSync(workspaceDir)) continue;
 	const pkg = readJson(join(workspaceDir, "package.json"));

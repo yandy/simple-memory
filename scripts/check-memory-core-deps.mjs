@@ -19,6 +19,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workspaceDirs } from "./workspace-packages.mjs";
 
 /** 适配层依赖的中立包。 */
 const CORE = "@yandy0725/memory-core";
@@ -65,8 +66,7 @@ function readJsonc(path) {
 	}
 }
 
-const rootPkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
-const workspaces = (rootPkg.workspaces ?? []).filter((name) => name !== "memory-core");
+const workspaces = workspaceDirs().filter((name) => name !== "memory-core");
 const problems = [];
 let checked = 0;
 
