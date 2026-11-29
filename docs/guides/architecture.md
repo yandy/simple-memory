@@ -110,7 +110,6 @@ tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。执�
 
 | job | 覆盖什么 |
 |-----|----------|
-| `lockfile-sync` | `pnpm-lock.yaml` 与各 `package.json` 未漂移 |
 | `test` | 逻辑（ubuntu + windows），含 `check:license` / `check:host-deps` / `check:memory-core-deps` / `typecheck` / `lint` / `test` |
 | `test-dist` | 发布形态的解析路径（见上节） |
 | `workspace-smoke` | core 与适配层的仓内 tarball 在干净目录安装后能跑（PR 阶段；不冒充 registry） |

@@ -1,8 +1,11 @@
 # 发布新版本
 
 发布通过 GitHub Actions 完成，触发条件是创建 GitHub Release（tag 格式 `memory-core-v*` 或
-`pi-memory-v*`）。`publish.yml` 收到 `release: published` 后执行 `pnpm install --frozen-lockfile` +
-`pnpm -F @yandy0725/<包名> publish --provenance --access public --no-git-checks`（OIDC 认证，不需要本地 token）。
+`pi-memory-v*`）。`publish.yml` 收到 `release: published` 后先用 `require-lockfile` 装依赖（即
+`pnpm install --frozen-lockfile`），再执行
+`pnpm -F @yandy0725/<包名> publish --provenance --access public --no-git-checks`。认证是 OIDC
+trusted publishing：workflow 里**没有任何 token**（`id-token: write` + 仓库在 npmjs 上配置的 trusted
+publisher），所以也不需要 `actions/setup-node` 的 `registry-url`。
 
 ## 顺序：`memory-core` 必须在 `pi-memory` 之前
 
