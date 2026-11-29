@@ -23,7 +23,7 @@ harness 装不上这个包。
 
 `memory-core` 的 `exports` 没有子路径，也不该有。`dsh-memory` 同理：`exports` 只有 `.`、
 `cordis.patch.yml` 与 `package.json`；宿主类型只从 `src/host-types.ts` 走且只允许 `import type`
-（`dist/**/*.js` 零宿主命中是 `npm run build` 的验收点）。
+（`dist/**/*.js` 零宿主命中是 `pnpm run build` 的验收点）。
 
 ## 同步：core 编排，适配层接线
 
@@ -95,13 +95,13 @@ blob 并算 sha256（`ls-tree` 给的是 sha1，不同源），`read()` 复用�
 | `workspace-smoke` | 仓内 tarball：core 与适配层一起装进干净目录 |
 | `registry-smoke` | registry 上的 core（只在 main 跑；用户装包走的就是这条） |
 
-静态闸门 `npm run check:memory-core-deps` 与完整约定见 [dependencies.md](./dependencies.md)。
+静态闸门 `pnpm run check:memory-core-deps` 与完整约定见 [dependencies.md](./dependencies.md)。
 
 ## LICENSE 只有根目录一份
 
 根 `LICENSE`(MIT) 覆盖所有包；三个包目录里没有提交的副本，`package.json` 只写 SPDX 标识。tarball 里仍有
-完整文本：`prepack` 用 `scripts/sync-license.mjs` 复制进包目录、`postpack` 删掉（`npm pack` 不跟随指向
-包外的符号链接，而 MIT 要求随附声明）。执行点是 `npm run check:license`；`pack-smoke` 另用
+完整文本：`prepack` 用 `scripts/sync-license.mjs` 复制进包目录、`postpack` 删掉（符号链接指向包外时，
+tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。执行点是 `pnpm run check:license`；`pack-smoke` 另用
 `scripts/assert-pack-manifest.mjs` 断言 tarball 带 `LICENSE`。不要把副本提交回来。
 
 ## CI job 各自的用途
@@ -110,7 +110,7 @@ blob 并算 sha256（`ls-tree` 给的是 sha1，不同源），`read()` 复用�
 
 | job | 覆盖什么 |
 |-----|----------|
-| `lockfile-sync` | `package-lock.json` 与各 `package.json` 未漂移 |
+| `lockfile-sync` | `pnpm-lock.yaml` 与各 `package.json` 未漂移 |
 | `test` | 逻辑（ubuntu + windows），含 `check:license` / `check:host-deps` / `check:memory-core-deps` / `typecheck` / `lint` / `test` |
 | `test-dist` | 发布形态的解析路径（见上节） |
 | `workspace-smoke` | core 与适配层的仓内 tarball 在干净目录安装后能跑（PR 阶段；不冒充 registry） |

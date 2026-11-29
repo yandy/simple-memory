@@ -5,7 +5,7 @@
 宿主提供的包（`@earendil-works/*`、`@deepseek-ai/*`、`typebox`）不得写进 `dependencies`：pi 加载扩展时
 会扫描并告警，装下来的副本还会旁路扩展加载器的模块映射，造成重复运行时模块。
 
-执行点是 `npm run check:host-deps`（CI 的 `test` job）：
+执行点是 `pnpm run check:host-deps`（CI 的 `test` job）：
 
 - 源码 import 了宿主包，就必须在 `peerDependencies` 声明；
 - `typebox` 系按宿主约定用 `*`；
@@ -37,7 +37,7 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 
 | 时机 | 解析到 | 由什么保证 |
 |------|--------|-----------|
-| 开发（`npm test` / `typecheck`） | `../memory-core/src/index.ts` | `vitest.config.ts` 的 `resolve.alias` + `tsconfig.json` 的 `paths` |
+| 开发（`pnpm test` / `typecheck`） | `../memory-core/src/index.ts` | `vitest.config.ts` 的 `resolve.alias` + `tsconfig.json` 的 `paths` |
 | 构建 / 运行时 | 包 `exports` → `dist` → registry 上的版本 | `tsconfig.build.json` 清空 `paths` + `dependencies` 的 caret 范围 |
 
 推论：
@@ -53,9 +53,9 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 
 执行点：
 
-- `npm run check:memory-core-deps`（`test` job）—— 静态检查上面几条。
-- `npm run smoke:workspace`（`workspace-smoke` job）—— core 与适配层的仓内 tarball 在干净目录同时安装。
-- `npm run smoke:registry`（`registry-smoke` job，只在 main 跑）—— 适配层 tarball 装进干净目录、依赖只从
+- `pnpm run check:memory-core-deps`（`test` job）—— 静态检查上面几条。
+- `pnpm run smoke:workspace`（`workspace-smoke` job）—— core 与适配层的仓内 tarball 在干净目录同时安装。
+- `pnpm run smoke:registry`（`registry-smoke` job，只在 main 跑）—— 适配层 tarball 装进干净目录、依赖只从
   registry 拉，断言解析到的 core 在目录内、版本满足范围、能真读写。未发布的适配层在找不到满足范围的
   core 时只打 notice 跳过；去掉 `private` 后同一条件变成失败。
 

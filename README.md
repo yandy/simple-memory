@@ -57,11 +57,11 @@ next session. See [why the index is frozen](./docs/reference/pi-memory.zh.md#为
 ## Development
 
 ```sh
-npm ci                         # root + all three workspaces
-npm test                       # tests for all three packages
-npm run typecheck && npm run lint
-npm run build -w memory-core   # dist/ (ESM + .d.ts + maps)
-npm run smoke:registry         # build first: pulls memory-core from the registry and checks the published shape
+pnpm install                   # root + all three workspaces
+pnpm test                      # tests for all three packages
+pnpm run typecheck && pnpm run lint
+pnpm -F @yandy0725/memory-core run build   # dist/ (ESM + .d.ts + maps)
+pnpm run smoke:registry        # build first: pulls memory-core from the registry and checks the published shape
 ```
 
 MIT

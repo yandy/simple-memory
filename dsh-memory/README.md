@@ -10,7 +10,7 @@ host half: when to inject, how to register the tool, which model to call, how to
 ## Install
 
 ```sh
-npm run build -w memory-core && npm run build -w dsh-memory   # order matters: this package builds against core's dist/
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # order matters: this package builds against core's dist/
 dsh plugin --profile web add file:/abs/path/to/dsh-memory
 ```
 

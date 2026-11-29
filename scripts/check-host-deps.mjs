@@ -19,11 +19,12 @@
  *
  * 宿主提供包清单对齐 pi-coding-agent 的 HOST_PROVIDED_EXTENSION_PACKAGES。
  *
- * 用法：npm run check:host-deps
+ * 用法：pnpm run check:host-deps
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workspaceDirs } from "./workspace-packages.mjs";
 
 /** 宿主在运行时提供的包（对齐 pi-coding-agent 的 HOST_PROVIDED_EXTENSION_PACKAGES）。 */
 const HOST_PROVIDED_PACKAGES = new Set([
@@ -114,11 +115,10 @@ function collectHostImports(files) {
 	return [...imported].sort();
 }
 
-const rootPkg = readJson(join(repoRoot, "package.json"));
 const problems = [];
 let checkedCount = 0;
 
-for (const workspace of rootPkg.workspaces ?? []) {
+for (const workspace of workspaceDirs()) {
 	const workspaceDir = join(repoRoot, workspace);
 	if (!existsSync(workspaceDir)) continue;
 	const pkg = readJson(join(workspaceDir, "package.json"));
@@ -174,7 +174,7 @@ for (const workspace of rootPkg.workspaces ?? []) {
 if (problems.length > 0) {
 	console.error("宿主提供包声明检查失败（规范：docs/guides/dependencies.md）：");
 	for (const problem of problems) console.error(`  - ${problem}`);
-	console.error(`\n共 ${problems.length} 项问题。修复后运行 npm install 以同步 package-lock.json。`);
+	console.error(`\n共 ${problems.length} 项问题。修复后运行 pnpm install 以同步 pnpm-lock.yaml。`);
 	process.exit(1);
 }
 

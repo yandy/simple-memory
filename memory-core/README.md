@@ -68,10 +68,10 @@ second harness can depend on this package.
 ## Development
 
 ```sh
-npm test          # vitest
-npm run typecheck # tsc --noEmit
-npm run lint      # biome
-npm run build     # tsc -p tsconfig.build.json → dist/ (ESM + .d.ts)
+pnpm test          # vitest
+pnpm run typecheck # tsc --noEmit
+pnpm run lint      # biome
+pnpm run build     # tsc -p tsconfig.build.json → dist/ (ESM + .d.ts)
 ```
 
 ## Docs

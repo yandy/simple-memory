@@ -55,11 +55,11 @@ compaction 或下一个会话。见[为什么索引要冻结](./docs/reference/p
 ## 开发
 
 ```sh
-npm ci                         # 根 + 三个 workspace
-npm test                       # 三个包的测试
-npm run typecheck && npm run lint
-npm run build -w memory-core   # dist/（ESM + .d.ts + maps）
-npm run smoke:registry         # 需要先 build：从 registry 拉 core 验证发布形态
+pnpm install                   # 根 + 三个 workspace
+pnpm test                      # 三个包的测试
+pnpm run typecheck && pnpm run lint
+pnpm -F @yandy0725/memory-core run build   # dist/（ESM + .d.ts + maps）
+pnpm run smoke:registry        # 需要先 build：从 registry 拉 core 验证发布形态
 ```
 
 MIT

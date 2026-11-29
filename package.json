@@ -2,16 +2,12 @@
 	"name": "simple-memory",
 	"private": true,
 	"license": "MIT",
-	"workspaces": [
-		"dsh-memory",
-		"memory-core",
-		"pi-memory"
-	],
+	"packageManager": "pnpm@12.23.0",
 	"scripts": {
-		"test": "npm run test --workspaces --if-present",
-		"typecheck": "npm run typecheck --workspaces --if-present",
-		"lint": "npm run lint --workspaces --if-present",
-		"format": "npm run format --workspaces --if-present",
+		"test": "pnpm -r --workspace-concurrency=1 --if-present run test",
+		"typecheck": "pnpm -r --workspace-concurrency=1 --if-present run typecheck",
+		"lint": "pnpm -r --workspace-concurrency=1 --if-present run lint",
+		"format": "pnpm -r --workspace-concurrency=1 --if-present run format",
 		"check:host-deps": "node scripts/check-host-deps.mjs",
 		"check:license": "node scripts/assert-license-source.mjs",
 		"check:memory-core-deps": "node scripts/check-memory-core-deps.mjs",

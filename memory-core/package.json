@@ -37,7 +37,7 @@
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"prepublishOnly": "npm run build",
+		"prepublishOnly": "pnpm run build",
 		"prepack": "node ../scripts/sync-license.mjs",
 		"postpack": "node ../scripts/sync-license.mjs --remove",
 		"test": "vitest run",

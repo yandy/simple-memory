@@ -49,7 +49,7 @@ cache），所以索引是一份快照：在 `agent/created`、每次记忆写�
 的 `package.json`：
 
 ```sh
-npm run build -w memory-core && npm run build -w dsh-memory   # 先产出 dist/
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 先产出 dist/
 dsh plugin --profile web add file:/abs/path/to/dsh-memory
 ```
 
@@ -58,7 +58,7 @@ dsh plugin --profile web add file:/abs/path/to/dsh-memory
 `<spec>` 现在是本地目录（本包 `private: true`、版本 `0.0.0`，尚未发布）；将来发布后换成包名
 `@yandy0725/dsh-memory`。装完重启 dsh 生效。
 
-改代码后的开发回路：重新 `npm run build -w dsh-memory` 然后重启 dsh。
+改代码后的开发回路：重新 `pnpm -F @yandy0725/dsh-memory run build` 然后重启 dsh。
 
 > **限定**：这条回路假定安装是**软链**的（pnpm 把 `file:` 目录依赖当链接而不是拷贝处理）。
 > 实测 `file:` 安装是**拷贝**的，所以重建 `dist/` 并不够 —— 必须重跑 `dsh plugin … add`（或等价的
@@ -291,14 +291,14 @@ core 的工具文案有三个通道，在 dsh 里的落点如下：
 ## 开发
 
 ```sh
-npm run build -w memory-core && npm run build -w dsh-memory   # 顺序不能反：build 配置经 workspace 符号链接解析 core 的 dist/
-npm test -w dsh-memory
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 顺序不能反：build 配置经 workspace 符号链接解析 core 的 dist/
+pnpm -F @yandy0725/dsh-memory run test
 ```
 
-`@yandy0725/memory-core` 有两条解析路径，与 `pi-memory` 同口径：**开发**（`npm test` / `typecheck`）
+`@yandy0725/memory-core` 有两条解析路径，与 `pi-memory` 同口径：**开发**（`pnpm test` / `typecheck`）
 经 `vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 指向 `../memory-core/src/index.ts`，
 **构建与运行时**经包 `exports` 解析 `dist/`，用户机器上就是从 registry 装的那个版本。
-`npm run check:memory-core-deps` 静态守这条，`npm run smoke:registry` 真装一次验证（见
+`pnpm run check:memory-core-deps` 静态守这条，`pnpm run smoke:registry` 真装一次验证（见
 [依赖管理](../guides/dependencies.md)）。
 
 设计保证：`dsh-memory/dist/**/*.js` 里 **零** `@deepseek-ai` 引用。宿主包全部只以 `import type`
