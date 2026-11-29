@@ -40,17 +40,19 @@ jobs:
             # 能改变「用户装到的东西」的路径：源码、package.json（exports/files/deps）、构建与打包配置、
             # 打包脚本、LICENSE（tarball 里的副本由 prepack 生成）、以及 CI 自身（改闸门就要跑全量验证）。
             # **新增顶层源目录或新的构建配置文件时必须加进来**，否则 tier2 冒烟会在相关改动上静默跳过。
+            # pnpm-lock.yaml / pnpm-workspace.yaml 同样属于产物输入：后者决定 workspace 成员与解析设置。
             # */vitest.config.ts 是 test-dist 的 alias 开关（MEMORY_CORE_FROM_DIST），不能漏。
             artifact:
               - "package.json"
-              - "package-lock.json"
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
               - "*/package.json"
               - "tsconfig.base.json"
               - "*/tsconfig*.json"
               - "vitest.config.ts"
               - "*/vitest.config.ts"
               - "LICENSE"
-              # 随包发布的 README（npm 总是把它们打进 tarball，assert-pack-manifest 要求存在）。
+              # 随包发布的 README（打包工具总是把它们打进 tarball，assert-pack-manifest 要求存在）。
               - "*/README*.md"
               # dsh bundle 的插入配置：同时在 files、exports 与 dsh.bundle.patch 里。
               - "dsh-memory/cordis.patch.yml"
@@ -62,7 +64,8 @@ jobs:
             manifest:
               - "package.json"
               - "*/package.json"
-              - "package-lock.json"
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
 
   lockfile-sync:
     needs: changes
@@ -70,13 +73,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      # install: false —— 这个 job 只需要 pnpm 本身，不装 node_modules。
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-      - name: Verify package-lock.json is in sync
+          runtime: node@24
+          install: false
+      - name: Verify pnpm-lock.yaml is in sync
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          git diff --exit-code -- package-lock.json
+          pnpm install --lockfile-only
+          git diff --exit-code -- pnpm-lock.yaml
 
   test:
     needs: changes
@@ -88,21 +93,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      # 一个 action 同时装 pnpm（版本取自 package.json 的 packageManager）与 Node，
+      # require-lockfile: true 等价于 pnpm install --frozen-lockfile —— 锁文件过期就直接失败。
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
+          runtime: node@24
+          cache: true
+          require-lockfile: true
       # 三条 check 是纯 Node 脚本，与平台无关：只在 ubuntu 腿跑，Windows 腿只管平台相关的事。
-      - run: npm run check:license
+      - run: pnpm run check:license
         if: runner.os == 'Linux'
-      - run: npm run check:host-deps
+      - run: pnpm run check:host-deps
         if: runner.os == 'Linux'
-      - run: npm run check:memory-core-deps
+      - run: pnpm run check:memory-core-deps
         if: runner.os == 'Linux'
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm test
 
   # 仓内解析走 memory-core 的源码（vitest alias + tsconfig paths），所以 `test` job 测的是逻辑。
   # 这个 job 把 alias 关掉，让 pi-memory 与 dsh-memory 的测试经包 exports 打到 memory-core/dist ——
@@ -114,12 +121,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
-      - run: npm run build -w memory-core && npm run build -w dsh-memory
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
       # dsh 宿主包只允许 `import type`（零运行时 import）：dist/**/*.js 里必须零 @deepseek-ai
       # 命中。只 grep .js —— .d.ts 里出现宿主类型是合法的（type-only import 被 tsc 擦掉）。
       - name: Assert no @deepseek-ai runtime imports in dsh-memory dist
@@ -129,10 +136,10 @@ jobs:
             grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"
             exit 1
           fi
-      - run: npm test -w pi-memory
+      - run: pnpm -F @yandy0725/pi-memory run test
         env:
           MEMORY_CORE_FROM_DIST: "1"
-      - run: npm test -w dsh-memory
+      - run: pnpm -F @yandy0725/dsh-memory run test
         env:
           MEMORY_CORE_FROM_DIST: "1"
 
@@ -150,13 +157,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
-      - run: npm run build -w memory-core && npm run build -w dsh-memory
-      - run: npm run smoke:workspace
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
+      - run: pnpm run smoke:workspace
 
   # registry 路径只在 main 上验：PR 阶段尚未发布的 core 客观上没有这条路径可验，不能假装通过。
   registry-smoke:
@@ -166,13 +173,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
-      - run: npm run build -w memory-core && npm run build -w dsh-memory
-      - run: npm run smoke:registry
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - run: pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
+      - run: pnpm run smoke:registry
 
   # 20.16.0 是 memory-core 的 engines 下限（dsh 生态声明的最低宿主版本），24 是开发版本。
   # 这个 job 只验证运行时形状，不跑 vitest：开发工具链的 Node 下限高于 engines。
@@ -186,18 +193,20 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm run build -w memory-core
-      - run: npm pack -w memory-core --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack.json"
+          runtime: node@${{ matrix.node }}
+          cache: true
+          require-lockfile: true
+      - run: pnpm -F @yandy0725/memory-core run build
+      # `pnpm pack --json` 的 stdout 会混入生命周期脚本的输出，脚本里的 pack-json.mjs 按
+      # 「取最后一段 JSON」解析，所以这里照旧重定向到文件。
+      - run: pnpm -C memory-core pack --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack.json"
       - name: Assert the tarball carries dist and types, and no tests
         run: node scripts/assert-pack-manifest.mjs "$RUNNER_TEMP/pack.json" memory-core
       # pi-memory 以 TS 源码发布（`pi.extensions` 指向 index.ts），它是用户真正装的那个包；
       # 少带 index.ts 或 src/，装上就是个加载不起来的扩展，而别的 job 全绿。
-      - run: npm pack -w pi-memory --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack-pi.json"
+      - run: pnpm -C pi-memory pack --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack-pi.json"
       - name: Assert the pi-memory tarball carries its TS entry point and sources
         run: node scripts/assert-pack-manifest.mjs "$RUNNER_TEMP/pack-pi.json" pi-memory
       # 必须在干净目录内执行 smoke：Node 的 ESM 解析跟随脚本位置，从仓库根执行会命中仓库自己的
@@ -207,7 +216,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/smoke"
           cd "$RUNNER_TEMP/smoke"
-          npm init -y > /dev/null
-          npm install --registry=https://registry.npmjs.org "$RUNNER_TEMP"/yandy0725-memory-core-*.tgz
+          pnpm init > /dev/null
+          pnpm add --registry=https://registry.npmjs.org --ignore-scripts "$RUNNER_TEMP"/yandy0725-memory-core-*.tgz
           cp "$GITHUB_WORKSPACE/scripts/pack-smoke.mjs" .
           XDG_DATA_HOME="$RUNNER_TEMP/xdg" node pack-smoke.mjs

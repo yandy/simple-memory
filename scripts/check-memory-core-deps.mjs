@@ -7,14 +7,14 @@
  *    `devDependencies` 里没有同名条目 —— 有的话安装时可能出现第二份副本，并在
  *    「dev 期解析到源码」与「运行时解析到 registry」之间悄悄漂移。
  * 2. **开发时**（本仓）：`vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 都指向
- *    `../memory-core/src/index.ts`，所以 `npm test` / `npm run typecheck` 不需要先 build，
+ *    `../memory-core/src/index.ts`，所以 `pnpm test` / `pnpm run typecheck` 不需要先 build，
  *    也不会去读 registry 上那个版本。
  * 3. **构建时**：`tsconfig.build.json` 不得再带这条 `paths` —— 产物必须经包 `exports` 解析到
  *    `memory-core/dist`，否则 `dist/` 可能是对着比已发布版本更新的源码编出来的。
  *
  * 三条各自挡一种会静默通过的改法，所以都写成硬失败；错误文案里带上怎么改。
  *
- * 用法：npm run check:memory-core-deps
+ * 用法：pnpm run check:memory-core-deps
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -95,7 +95,7 @@ for (const workspace of workspaces) {
 	if (devRange !== undefined) {
 		problems.push(
 			`${label}: devDependencies 里出现了 "${CORE}" = "${devRange}"。` +
-				`它在 dependencies 里已经够用（npm 会把 workspace 链接进 node_modules），重复声明只会` +
+				`它在 dependencies 里已经够用（pnpm 会把 workspace 链接进 node_modules），重复声明只会` +
 				`制造第二份副本，让「dev 期解析到源码」与「运行时解析到 registry」漂移。`,
 		);
 	}

@@ -1,8 +1,8 @@
 # 发布新版本
 
 发布通过 GitHub Actions 完成，触发条件是创建 GitHub Release（tag 格式 `memory-core-v*` 或
-`pi-memory-v*`）。`publish.yml` 收到 `release: published` 后执行 `npm ci` +
-`npm publish --provenance --workspace=<dir>`（OIDC 认证，不需要本地 token）。
+`pi-memory-v*`）。`publish.yml` 收到 `release: published` 后执行 `pnpm install --frozen-lockfile` +
+`pnpm -F @yandy0725/<包名> publish --provenance --access public --no-git-checks`（OIDC 认证，不需要本地 token）。
 
 ## 顺序：`memory-core` 必须在 `pi-memory` 之前
 
@@ -16,10 +16,12 @@
 - **core 不在 registry 上就发 `pi-memory`，得到的是一个装不上的包**：用户会拿到
   `No matching version found for @yandy0725/memory-core@<范围>`。
 - 反过来安全：只发 core、不发 `pi-memory`，不影响任何现有用户。
-- **只要 workspace 的 `memory-core` 版本没有满足适配层声明的范围，仓内 `npm ci` 就会失败**：
-  `npm error notarget No matching version found for @yandy0725/memory-core@<范围>`。本地/PR 阶段的闸门
-  看的是 workspace 版本与范围，与 core 是否已发布无关；把 workspace 版本升到该范围后，`npm ci` 走的
+- **只要 workspace 的 `memory-core` 版本没有满足适配层声明的范围，仓内安装就找不到它**：
+  `No matching version found for @yandy0725/memory-core@<范围> inside the workspace`。本地/PR 阶段的
+  闸门看的是 workspace 版本与范围，与 core 是否已发布无关；把 workspace 版本升到该范围后，安装走的
   是 workspace 链接。
+- 锁文件不记 workspace 包自身的版本：只改 `memory-core/package.json` 的 `version` 不会产生
+  `pnpm-lock.yaml` 的 diff；改适配层的依赖范围则会（`specifier` 要重新记），那时两个文件一起提交。
 - **registry 安装是另一道门**：用户与 `registry-smoke` 只会从 registry 解析，所以还必须先把该版本
   真正发布；否则同一条 `notarget` 会在干净目录里重现。不能靠放宽范围或改锁绕过任何一道。
 
@@ -28,15 +30,16 @@
 ### 0. 先发 `memory-core` 的新版本
 
 ```bash
-# 1. 升 core 版本并提交（不动 pi-memory 的版本号）
-npm version <新版本号> --workspace=memory-core --no-git-tag-version
-git add memory-core/package.json package-lock.json
+# 1. 改 core 的版本号（直接编辑；`pnpm version` 是 change-intent 发布流，不是 npm version 语义）
+#    不动 pi-memory 的版本号；适配层的依赖范围留在下一步
+$EDITOR memory-core/package.json
+git add memory-core/package.json
 git commit -m "memory-core v<新版本号>"
 COMMIT=$(git rev-parse HEAD)
 
-# 2. 此刻 workspace 版本已满足适配层声明的范围；npm ci 验证的是本地 workspace 链接，
-#    与 registry 上有没有这一版无关
-npm ci && npm run typecheck && npm run lint && npm test
+# 2. 此刻 workspace 版本已满足适配层声明的范围；安装验证的是本地 workspace 链接，
+#    与 registry 上有没有这一版无关（只改版本号不会产生锁文件 diff）
+pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test
 git push origin main
 
 # 3. 创建 GitHub Release（gh 自动创建 tag；--target 必须是完整 SHA）
@@ -49,16 +52,16 @@ gh release create memory-core-v<新版本号> --target "$COMMIT" \
 ### 1. 再发 `pi-memory`（必须等上一步验收通过）
 
 ```bash
-# 1. 升 pi-memory 版本并提交
-npm version <新版本号> --workspace=pi-memory --no-git-tag-version
-git add pi-memory/package.json package-lock.json
+# 1. 升 pi-memory 版本并提交（范围没变时只动一个文件）
+$EDITOR pi-memory/package.json
+git add pi-memory/package.json
 git commit -m "pi-memory v<新版本号>"
 COMMIT=$(git rev-parse HEAD)
 
 # 2. 全量校验 + 运行时解析闸门（这一次会真的从 registry 装 core 的声明版本）
-npm ci && npm run typecheck && npm run lint && npm test
-npm run build -w memory-core -w dsh-memory
-npm run smoke:registry -- pi-memory
+pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
+pnpm run smoke:registry pi-memory
 
 # 3. 推送并创建 Release
 git push origin main
@@ -66,7 +69,7 @@ gh release create pi-memory-v<新版本号> --target "$COMMIT" \
   --title "pi-memory v<新版本号>" --notes ""
 ```
 
-`memory-core` 带 `prepublishOnly: npm run build`，所以发布前一定会重新构建 `dist/`；不要提交 `dist/`。
+`memory-core` 带 `prepublishOnly: pnpm run build`，所以发布前一定会重新构建 `dist/`；不要提交 `dist/`。
 
 ## `workspace-smoke`（PR）与 `registry-smoke`（main）
 
@@ -107,7 +110,8 @@ npm 的 publish 成功不等于 registry 立刻可查（会先返回「being pro
 ```bash
 # 1. 把 <新版本号> 换成刚发的版本，轮询版本文档到 200
 curl -s -o /tmp/v.json -w "%{http_code}\n" https://registry.npmjs.org/@yandy0725%2Fmemory-core/<新版本号>
-# 2. 把 dist.shasum 与 publish 日志里 npm notice 打的 shasum: 逐字比对
+# 2. 把 dist.shasum 与 publish job 日志里 pnpm 打印的 tarball 摘要逐字比对；
+#    日志里没有摘要行就跳过这步，以第 1、3 步加一次干净目录安装为准
 node -e 'console.log(require("/tmp/v.json").dist.shasum)'
 # 3. 确认 dist-tags.latest 已翻到新版本
 curl -s https://registry.npmjs.org/@yandy0725%2Fmemory-core | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)["dist-tags"]))'
@@ -116,10 +120,11 @@ curl -s https://registry.npmjs.org/@yandy0725%2Fmemory-core | node -e 'let s="";
 ## 注意事项
 
 - LICENSE 不需要手工准备：`prepack` 会从仓库根复制进包目录（`postpack` 删掉），见
-  [architecture.md](./architecture.md) 的「LICENSE 只有根目录一份」。`npm publish --ignore-scripts`
+  [architecture.md](./architecture.md) 的「LICENSE 只有根目录一份」。`pnpm publish --ignore-scripts`
   会跳过它 —— 那样发出去的包没有许可证文本。
-- `npm version --workspace` 在 monorepo 里不会自动 commit/tag（已用 `--no-git-tag-version`），需手动提交。
-- 必须同时 add `package.json` 与 `package-lock.json`。
+- `pnpm version` 是 change-intent 发布流，**不要**用它 bump 单包版本号；直接改 `package.json` 的
+  `version`，然后手动提交。
+- 只改版本号时只 add `package.json`；改适配层的依赖范围时同时 add `pnpm-lock.yaml`。
 - `gh release create` 会自动创建对应名称的 tag，无需手动 `git tag`。
 - `--target` 指定 tag 指向的 commit，**必须给完整 SHA**（缩写会失败，报错信息还会误导成 tag 非法）。
 - tag 格式必须带包名前缀（`memory-core-v1.0.0`），不能是 `v1.0.0`：`publish.yml` 靠 tag 前缀判断发哪个 workspace。

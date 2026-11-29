@@ -6,10 +6,10 @@
  *
  * 做法：把适配层打成 tarball，装进一个干净目录（依赖只从 registry 拉），然后断言
  * 解析到的 memory-core 落在该目录内、版本满足适配层声明的范围，并真跑一次 store 读写。
- * 仓内的 `npm test` 永远走 alias → 源码，这条路径只有真装一次才看得见。
+ * 仓内的 `pnpm test` 永远走 alias → 源码，这条路径只有真装一次才看得见。
  *
  * 用法：node scripts/registry-smoke.mjs [--workspace-core] [pi-memory|dsh-memory ...]
- *       （默认两个适配层都跑；需要先 `npm run build -w memory-core -w dsh-memory`）
+ *       （默认两个适配层都跑；需要先 `pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build`）
  *
  * `--workspace-core` 是 PR 用的仓内路径：core 也取仓内 tarball，在干净目录里同时安装 core 与适配层，
  * 输出会明确写成 workspace，绝不冒充 registry 验证。默认路径仍只从 registry 拉 core。
@@ -22,8 +22,9 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { packedFilePaths, parsePackJson } from "./pack-json.mjs";
 
 const CORE = "@yandy0725/memory-core";
 const REGISTRY = "https://registry.npmjs.org";
@@ -39,10 +40,10 @@ const workspaceCoreVersion = workspaceCore
 const run = (command, args, options = {}) =>
 	execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options });
 
-/** `npm view <spec> version --json` 的返回值：单个版本是字符串，多个是数组。 */
+/** `pnpm view <spec> version --json` 的返回值：单个版本是字符串，多个是数组。 */
 function publishedVersions(spec) {
 	try {
-		const out = run("npm", ["view", spec, "version", "--json", `--registry=${REGISTRY}`]).trim();
+		const out = run("pnpm", ["view", spec, "version", "--json", `--registry=${REGISTRY}`]).trim();
 		if (out === "") return [];
 		const parsed = JSON.parse(out);
 		return Array.isArray(parsed) ? parsed : [parsed];
@@ -52,14 +53,15 @@ function publishedVersions(spec) {
 }
 
 /**
- * `npm pack --json` 的形状随 npm 版本变：单个包是数组（`[manifest]`），带 `-w` 时也可能是
- * 以包名为键的对象。两种都接受。
+ * 把单个包打成 tarball 并返回它的 pack 清单。pnpm 的 `--json` 输出会混入生命周期脚本的 stdout，
+ * 解析交给 scripts/pack-json.mjs；`filename` 是绝对路径，与 npm 只给文件名不同。
  */
-function unpackOne(stdout) {
-	const parsed = JSON.parse(stdout);
-	const manifest = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
-	if (manifest?.files === undefined) throw new Error(`npm pack --json 的输出里没有文件清单：${stdout.slice(0, 200)}`);
-	return manifest;
+function packWorkspacePackage(dir, packDir) {
+	return parsePackJson(run("pnpm", ["-C", join(repoRoot, dir), "pack", "--pack-destination", packDir, "--json"]));
+}
+
+function tarballPath(manifest, packDir) {
+	return isAbsolute(manifest.filename) ? manifest.filename : join(packDir, manifest.filename);
 }
 
 /** 适配层对核心包的运行时依赖范围；缺失或不指向 registry 都是硬错误（由静态闸门先一步拦住）。 */
@@ -73,10 +75,10 @@ function coreRange(manifest, label) {
 
 let skipped = 0;
 
-/** `npm view <spec> version` 有结果 = 已发布。只用来区分「发布进行中」与「真的配错了」。 */
+/** `pnpm view <spec> version` 有结果 = 已发布。只用来区分「发布进行中」与「真的配错了」。 */
 function isPublished(spec) {
 	try {
-		return run("npm", ["view", spec, "version", `--registry=${REGISTRY}`]).trim() !== "";
+		return run("pnpm", ["view", spec, "version", `--registry=${REGISTRY}`]).trim() !== "";
 	} catch {
 		return false;
 	}
@@ -123,18 +125,16 @@ for (const target of targets) {
 	mkdirSync(packDir, { recursive: true });
 	mkdirSync(installDir, { recursive: true });
 
-	const packed = unpackOne(
-		run("npm", ["pack", "-w", target, "--pack-destination", packDir, "--json"], { cwd: repoRoot }),
-	);
-	const corePacked = workspaceCore
-		? unpackOne(run("npm", ["pack", "-w", "memory-core", "--pack-destination", packDir, "--json"], { cwd: repoRoot }))
-		: null;
+	const packed = packWorkspacePackage(target, packDir);
+	const corePacked = workspaceCore ? packWorkspacePackage("memory-core", packDir) : null;
+	const packedFiles = packedFilePaths(packed, `${target} tarball`);
 	// 入口取宿主的加载点：pi 走 `pi.extensions[0]`，dsh 走 `main` / `exports["."]`。
 	const entry = manifest.pi?.extensions?.[0] ?? manifest.main ?? manifest.exports?.["."]?.default;
 	if (entry === undefined) throw new Error(`${label}: package.json 没有 pi.extensions / main / exports["."]，无法验证运行时入口`);
-	if (!packed.files.some((file) => file.path === entry.replace(/^\.\//, ""))) {
+	if (!packedFiles.includes(entry.replace(/^\.\//, ""))) {
 		throw new Error(
-			`${label}: tarball 里没有入口 ${entry}（先跑 npm run build -w memory-core -w ${target}，` +
+			`${label}: tarball 里没有入口 ${entry}（先跑 ` +
+				`pnpm -F @yandy0725/memory-core -F @yandy0725/${target} run build，` +
 				`构建产物不入库，dist/ 不会自己出现）`,
 		);
 	}
@@ -142,19 +142,22 @@ for (const target of targets) {
 	writeFileSync(join(installDir, "package.json"), `${JSON.stringify({ name: "registry-smoke", private: true, type: "module" }, null, "\t")}\n`);
 	// --legacy-peer-deps：宿主包由宿主提供，冒烟只需要 memory-core 这条运行时依赖（装上
 	// @earendil-works/* 会拉进几百 MB，且与本次验证无关）。
+	// 干净目录里只装两个 tarball：宿主的 peer 包不装（那会拉进几百 MB，且与本次验证无关），
+	// 所以显式关掉 peer 自动安装与 peer 严格性；minimum-release-age 归零 —— 本脚本常在刚发完
+	// core 之后跑，那时新版本会被默认的 1 天门槛拦住。
 	const installPackages = corePacked
-		? [join(packDir, corePacked.filename), join(packDir, packed.filename)]
-		: [join(packDir, packed.filename)];
+		? [tarballPath(corePacked, packDir), tarballPath(packed, packDir)]
+		: [tarballPath(packed, packDir)];
 	run(
-		"npm",
+		"pnpm",
 		[
-			"install",
+			"add",
 			...installPackages,
 			`--registry=${REGISTRY}`,
-			"--legacy-peer-deps",
-			"--no-audit",
-			"--no-fund",
 			"--ignore-scripts",
+			"--config.auto-install-peers=false",
+			"--config.strict-peer-dependencies=false",
+			"--config.minimum-release-age=0",
 		],
 		{ cwd: installDir },
 	);

@@ -1,4 +1,4 @@
-// 发布顺序闸门：`pi-memory` 的 dependencies 指向 `@yandy0725/memory-core@^1.0.0`，
+// 发布顺序闸门：`pi-memory` 的 dependencies 指向 `@yandy0725/memory-core@^x.y.z`，
 // core 不在 registry 上就发 pi-memory，用户装到的是一个 `No matching version found` 的包。
 //
 // 用法: node scripts/assert-publish-order.mjs <memory-core|pi-memory>
@@ -26,7 +26,7 @@ if (!range) {
 
 let published = "";
 try {
-	published = execFileSync("npm", ["view", `@yandy0725/memory-core@${range}`, "version"], {
+	published = execFileSync("pnpm", ["view", `@yandy0725/memory-core@${range}`, "version"], {
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 	}).trim();

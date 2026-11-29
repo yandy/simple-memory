@@ -1,0 +1,23 @@
+packages:
+  - dsh-memory
+  - memory-core
+  - pi-memory
+
+# 适配层对 @yandy0725/memory-core 写的是真实 caret 范围，仓内必须链接到 workspace 里的那一份
+# （开发走源码，见 docs/guides/dependencies.md）。显式写出来，别让默认值决定这件事。
+linkWorkspacePackages: true
+
+# pnpm 默认拒绝执行依赖的构建脚本，未评审的会直接让 install 失败（strictDepBuilds 默认 true）。
+# 这两个只由宿主包传递引入，脚本对产物没有任何贡献：
+#   - @google/genai：安装期唯一的钩子是 `preinstall: echo 'preinstall: no-op'`；
+#   - protobufjs：`postinstall: node scripts/postinstall` 只在依赖方声明了 versionScheme 时打一条警告。
+# 显式写 false（而不是放宽 strictDepBuilds），将来新增任何带构建脚本的依赖仍会挡住 install。
+allowBuilds:
+  '@google/genai': false
+  protobufjs: false
+
+# pnpm 默认 minimumReleaseAge=1440（1 天），非严格模式下会把「太新」的版本自动写进
+# minimumReleaseAgeExclude —— 那是一个入库文件，等于每次发完 core 本地装一次就多一行噪声。
+# 自己的 scope 按定义可信，一次性排除；第三方依赖仍受这 1 天的门槛保护。
+minimumReleaseAgeExclude:
+  - '@yandy0725/*'

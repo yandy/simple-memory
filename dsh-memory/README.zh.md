@@ -10,7 +10,7 @@
 ## 安装
 
 ```sh
-npm run build -w memory-core && npm run build -w dsh-memory   # 顺序不能反：本包 build 解析 core 的 dist/
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 顺序不能反：本包 build 解析 core 的 dist/
 dsh plugin --profile web add file:/abs/path/to/dsh-memory
 ```
 

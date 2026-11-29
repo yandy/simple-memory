@@ -6,7 +6,7 @@
  * 时删除，并且被 .gitignore 忽略（见 docs/guides/architecture.md「LICENSE 只有根目录一份」）。
  * 有人重新提交一份副本时，改动会从根 LICENSE 分叉，而 root LICENSE 的署名/年份才是唯一的真相。
  *
- * 用法：npm run check:license
+ * 用法：pnpm run check:license
  */
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
