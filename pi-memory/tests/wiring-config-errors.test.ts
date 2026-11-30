@@ -135,6 +135,35 @@ describe("index wiring — config errors", () => {
 		expect(notify.mock.calls[0][0]).not.toContain("Memory: misconfigured");
 	});
 
+	it("keeps explicitly disabled sync silent even when every child value is invalid", async () => {
+		await s.writeConfig({
+			sync: {
+				enabled: false,
+				pullOnStart: "no",
+				pushOnWrite: 1,
+				remote: 42,
+				branch: "",
+				pushDebounceMs: 0,
+				autoTimeoutMs: "auto",
+				timeoutMs: null,
+			},
+		});
+		const notify = vi.fn();
+		const { pi, tools, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+
+		await expect(handlers["session_start"][0]({}, s.uiCtx(uiWith(notify)))).resolves.toBeUndefined();
+
+		expect(notify).not.toHaveBeenCalled();
+		expect(tools).toHaveLength(1);
+		await commands["memory"].handler("", s.uiCtx(uiWith(notify)));
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify.mock.calls[0][0]).not.toContain("Sync:");
+		await expect(
+			tools[0].execute("disabled-sync-list", { action: "list" }, undefined, undefined, undefined),
+		).resolves.toBeDefined();
+	});
+
 	// ── 模型校验（设计 §2）─────────────────────────────────────────────
 	it("reports missing models and does not initialise anything", async () => {
 		await s.writeConfig({ defaults: { sessionPersistence: { enabled: false } }, autoSurfacing: { enabled: true } });

@@ -20,6 +20,38 @@ describe("resolveRowConfig", () => {
 		expect(error).toBeNull();
 	});
 
+	it("preserves invalid sync values for core validation instead of replacing them with defaults", () => {
+		const { config, warnings } = resolveRowConfig({
+			sync: {
+				enabled: "false",
+				remote: 42,
+				branch: 42,
+				pullOnStart: "no",
+				pushOnWrite: 1,
+				pushDebounceMs: "5000",
+				autoTimeoutMs: "auto",
+				timeoutMs: "manual",
+			},
+		});
+		expect(config.sync).toMatchObject({
+			enabled: "false",
+			remote: 42,
+			branch: 42,
+			pullOnStart: "no",
+			pushOnWrite: 1,
+			pushDebounceMs: "5000",
+			autoTimeoutMs: "auto",
+			timeoutMs: "manual",
+		});
+		expect(warnings).toHaveLength(8);
+		expect(warnings.every((warning) => warning.includes("preserved for sync validation"))).toBe(true);
+	});
+
+	it("preserves null and non-object sync subtrees for core's silent-disabled semantics", () => {
+		expect(resolveRowConfig({ sync: null }).config.sync).toBeNull();
+		expect(resolveRowConfig({ sync: "yes" }).config.sync).toBe("yes");
+	});
+
 	it("treats null the same as undefined (empty row config)", () => {
 		const { config, warnings, error } = resolveRowConfig(null);
 		expect(config).toEqual({ ...DEFAULT_CONFIG, memoryDir: expandTilde(defaultMemoryRoot()) });

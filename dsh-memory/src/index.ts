@@ -347,8 +347,9 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 		const isCurrent = () => syncSessions.get(sessionId) === syncState;
 
 		// 同步只是非致命增强：init/startup 的任何失败都只进同步账本与宿主日志。
-		// 这一段必须排在首次 indexCache.refresh 之前，startup push 拉下的 entry 才能进第一份 prompt 快照。
-		if (rt.store !== null && rt.memoryDir !== null && rt.config.sync?.enabled === true) {
+		// disabled 与非法开关也交给 core 统一门禁：关闭是 runtime=null，非法 enabled 必须报类型错误，
+		// 不能由宿主提前跳过校验。这一段排在首次 indexCache.refresh 之前，启动拉取才能进首份快照。
+		if (rt.store !== null && rt.memoryDir !== null) {
 			try {
 				const identity = await projectIdentity(rt.cwd);
 				if (!isCurrent()) return;

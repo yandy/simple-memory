@@ -398,9 +398,19 @@ describe("sync 配置", () => {
 	});
 
 	it("enabled 明确为 false → 一条都不报，即使它管辖的键全是坏值", () => {
-		expect(syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: false, remote: "", branch: 3 } }))).toEqual(
-			[],
-		);
+		const cfg = mergeConfig(DEFAULT_CONFIG, {
+			sync: {
+				enabled: false,
+				pullOnStart: "no",
+				pushOnWrite: 1,
+				remote: 42,
+				branch: 3,
+				pushDebounceMs: 0,
+				autoTimeoutMs: "auto",
+				timeoutMs: null,
+			},
+		});
+		expect(syncConfigErrors(cfg)).toEqual([]);
 	});
 
 	it("顺序：三个布尔键 → remote → branch → 三个数字键", () => {

@@ -276,8 +276,8 @@ export function modelConfigErrors(
  * 不解析目录、不建 store、不注册工具、没有索引段。少写一个远端 URL 不该让用户丢掉全部记忆功能，
  * 所以收到非空列表的适配层只需把同步当成未启用并报出来，其余记忆功能照常。
  *
- * 三个布尔键**无条件**校验类型（它们就是开关本身，包括 `enabled`）；其余键只在 `enabled === true`
- * 时才检查：关掉的开关不该逼用户先去修它管辖的键。
+ * 显式 `enabled === false` 直接通过，不要求任何子键合法。其余情况下三个布尔键校验类型；
+ * 其余键只在 `enabled === true` 时才检查：关掉的开关不该逼用户先去修它管辖的键。
  * 顺序固定：enabled → pullOnStart → pushOnWrite → remote → branch → pushDebounceMs → autoTimeoutMs
  * → timeoutMs；每条消息都点名键，便于直接改配置。
  * `options.initialized === true` 时本地 origin 已是远端真相来源，因此只放宽 remote 为空这一条，
@@ -293,6 +293,8 @@ export function syncConfigErrors(
 	// 读不懂的子树（`deepMerge` 会把用户写的 `"sync": null`、甚至一个字符串原样带进来）按「未启用」
 	// 处理，一条都不报：没有键可校验，也没有开关可开。不抛 TypeError 是底线。
 	if (typeof sync !== "object" || sync === null) return [];
+	// 显式关闭是最强门禁：子键无需合法，也不能再产生同步诊断。
+	if (sync.enabled === false) return [];
 
 	const errors: string[] = [];
 	const enabled = sync.enabled === true;
