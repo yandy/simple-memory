@@ -181,7 +181,7 @@ describe("dsh sync wiring", { timeout: 60_000 }, () => {
 		expect(listed.content).toContain("Local note");
 		const status = await memoryCommand(fake, agent);
 		expect(status.text).toContain(
-			'set "sync.remote" or disable sync by setting "sync.enabled": false in plugin row config',
+			'set "sync.remote" to a git remote URL in plugin row config',
 		);
 		expect(status.text).not.toContain("memory.json");
 		expect(

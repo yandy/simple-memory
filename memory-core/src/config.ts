@@ -299,6 +299,8 @@ export function syncConfigErrors(
 	const errors: string[] = [];
 	const enabled = sync.enabled === true;
 	const disableSyncHint = `or disable sync by setting "sync.enabled": false in ${configSource}`;
+	// 只说键名不够：用户得知道这是个 git 远端地址、长什么样。示例用仓里文档的通用形状。
+	const remoteHint = `set "sync.remote" to a git remote URL in ${configSource} (e.g. "git@github.com:you/project-memory.git")`;
 	// 三个布尔键按**类型**校验，不按真值：`"enabled": "false"` 在 JS 里是真值，
 	// 只判真值的话用户明写的「关」会被当成「开」，而这个函数还返回空数组（= 配置没问题）。
 	// 非法类型一律按关处理并报出来；开关本身已关时不重复附加关闭指引。
@@ -316,10 +318,10 @@ export function syncConfigErrors(
 	// 非字符串是类型错误，不是「空」；initialized 只豁免空字符串。先查类型，避免 `.trim()` 把校验变成崩溃。
 	if (typeof sync.remote !== "string") {
 		errors.push(
-			`sync is enabled but "sync.remote" must be a string (got ${String(sync.remote)}) — set a remote URL ${disableSyncHint}`,
+			`sync is enabled but "sync.remote" must be a string (got ${String(sync.remote)}) — ${remoteHint} ${disableSyncHint}`,
 		);
 	} else if (options.initialized !== true && sync.remote.trim() === "") {
-		errors.push(`sync is enabled but "sync.remote" is empty — set "sync.remote" ${disableSyncHint}`);
+		errors.push(`sync is enabled but "sync.remote" is empty — ${remoteHint} ${disableSyncHint}`);
 	}
 	if (typeof sync.branch !== "string") {
 		errors.push(

@@ -253,7 +253,7 @@ describe("sync 配置", () => {
 	it("syncConfigErrors：默认 enabled 而 remote 为空 → 一条指向配置来源的可读错误", () => {
 		const errors = syncConfigErrors(DEFAULT_CONFIG);
 		expect(errors).toEqual([
-			'sync is enabled but "sync.remote" is empty — set "sync.remote" or disable sync by setting "sync.enabled": false in the host configuration',
+			'sync is enabled but "sync.remote" is empty — set "sync.remote" to a git remote URL in the host configuration (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 		// 初始化不是一条命令（它在启动路径上自动发生）：文案再把用户指向那条已移除的命令，
 		// 他敲下去只会得到「没有这个命令」，而真正该改的那个键一个字都没提到。
@@ -267,7 +267,7 @@ describe("sync 配置", () => {
 		const errors = syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: true } }), {
 			configSource: "plugin row config",
 		});
-		expect(errors[0]).toContain('set "sync.remote" or disable sync by setting "sync.enabled": false in plugin row config');
+		expect(errors[0]).toContain('set "sync.remote" to a git remote URL in plugin row config');
 	});
 
 	// 已初始化之后，origin 才是「同步到底去哪儿」的真相来源，配置里的 remote 只是「未初始化时的输入」。
@@ -292,7 +292,7 @@ describe("sync 配置", () => {
 		expect(
 			syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: true, remote: 42 } }), { initialized: true }),
 		).toEqual([
-			'sync is enabled but "sync.remote" must be a string (got 42) — set a remote URL or disable sync by setting "sync.enabled": false in the host configuration',
+			'sync is enabled but "sync.remote" must be a string (got 42) — set "sync.remote" to a git remote URL in the host configuration (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 		// 开关本身仍然是无条件校验的：`initialized` 只放宽 remote，不放宽同意边界
 		expect(
@@ -358,7 +358,7 @@ describe("sync 配置", () => {
 			sync: { enabled: true, remote: 42, branch: "main" },
 		});
 		expect(syncConfigErrors(cfg)).toEqual([
-			'sync is enabled but "sync.remote" must be a string (got 42) — set a remote URL or disable sync by setting "sync.enabled": false in the host configuration',
+			'sync is enabled but "sync.remote" must be a string (got 42) — set "sync.remote" to a git remote URL in the host configuration (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 	});
 

@@ -170,7 +170,7 @@ dsh-memory 可以把一个项目的记忆 entry 同步到**一个 git 远端**�
 「origin 是真相来源」衍生出的规则与 pi 完全一致（见上面的共享参考）：初始化之后暂存 clone 的
 `origin` 优先于 `sync.remote`；`sync.remote` 漂移是一条非致命提醒，不是错误；`enabled` /
 `pullOnStart` / `pushOnWrite` 按**类型**校验而不是按真值；初始化失败降级为只用本地记忆，配一条
-可读提醒。首次初始化之前空 `remote` 是非致命配置错误，错误会同时给出设置 remote 与
+可读提醒。首次初始化之前空 `remote` 是非致命配置错误，错误会同时给出设置 remote（附一个示例远端地址）与
 `sync: { enabled: false }` 两种处理方法。
 
 ### 生命周期（dsh 特有）

@@ -512,7 +512,7 @@ describe("index wiring — default sync config", () => {
 		expect(notify.mock.calls[0][1]).toBe("error");
 		expect(notify.mock.calls[0][0]).toContain("pi-memory sync error:");
 		expect(notify.mock.calls[0][0]).toContain(
-			'set "sync.remote" or disable sync by setting "sync.enabled": false in memory.json',
+			'set "sync.remote" to a git remote URL in memory.json',
 		);
 		expect(notify.mock.calls[0][0]).not.toContain("pi-memory config error:");
 

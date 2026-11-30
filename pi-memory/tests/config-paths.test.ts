@@ -245,7 +245,7 @@ describe("loadConfig", () => {
 
 		// core 不内置宿主的文件名：pi 把它注入进去（生产路径见 `createPiSyncRuntime`）
 		expect(syncConfigErrors(withBadSync, { configSource: "memory.json" })).toEqual([
-			'sync is enabled but "sync.remote" is empty — set "sync.remote" or disable sync by setting "sync.enabled": false in memory.json',
+			'sync is enabled but "sync.remote" is empty — set "sync.remote" to a git remote URL in memory.json (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in memory.json',
 		]);
 		expect(modelConfigErrors(withBadSync, () => true)).toEqual([]);
 	});

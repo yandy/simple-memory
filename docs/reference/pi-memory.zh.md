@@ -127,7 +127,7 @@ pi-memory 可以把一个项目的记忆 entry 复制到**一个 git 远端**，
 
 - **初始化之后，暂存 clone 的 `origin` 才是权威**，不是 `sync.remote`。之后把 `sync.remote` 留空，同步照常工作。
 - **配置 remote 与 `origin` 不一致是非致命的**：每个会话一条错误提醒（`sync.remote differs from the initialized origin; continuing to use origin …`），`/memory sync status` 两行并报，之后每一轮仍按 `origin` 走。不禁用同步、不碰本地记忆。真要改用它：`/memory sync remote <url>`。
-- **首次初始化之前**空 `sync.remote` 是配置错误；同步默认启用，所以不写 `sync` 配置也会遇到。错误会同时给出设置 `sync.remote` 与设 `"sync.enabled": false` 两种处理方法。同步报不可用，其余记忆功能照常；初始化之后空 `remote` 不再是错误。
+- **首次初始化之前**空 `sync.remote` 是配置错误；同步默认启用，所以不写 `sync` 配置也会遇到。错误会同时给出设置 `sync.remote`（附一个示例远端地址）与设 `"sync.enabled": false` 两种处理方法。同步报不可用，其余记忆功能照常；初始化之后空 `remote` 不再是错误。
 - `enabled`、`pullOnStart`、`pushOnWrite` 按**类型**校验，不看真值：`"enabled": "false"` 会报成 `sync is disabled because …`，绝不会被默默读成开。
 - 初始化失败（没有 `git`、断网、URL 写错、没有权限）一律**非致命**：会话只用本地记忆继续跑，一条可读的错误提醒解释原因。修好之后，下次会话启动 —— 或一次显式 `/memory sync pull` / `push` —— 会重走同一条幂等的初始化。
 - 若 `<memoryDir>` 自己就是 git 仓库：它的 remote 与目标 URL **相同**时初始化**拒绝**（两个写入者推同一个远端是丢数据的标准姿势）；指向别处只给一条 warning —— 暂存 clone 是独立的，绝不动你自己的仓库。
