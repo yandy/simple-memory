@@ -193,6 +193,15 @@ describe.skipIf(!GIT)("dsh sync runtime", { timeout: 60_000 }, () => {
 		expect(nonGit.errors).toEqual([]);
 		expect(nonGit.notices.join("\n")).toContain("only supports git projects");
 
+		// 非 git 项目 + 未配置 remote：只报环境预告，不叠加用户无法兑现的 missing-remote 错误。
+		const nonGitNoRemote = await makeRuntime(config({ remote: "" }), storeFor(config()), {
+			kind: "local",
+			key: resolve(dir),
+		});
+		expect(nonGitNoRemote.runtime).toBeNull();
+		expect(nonGitNoRemote.errors).toEqual([]);
+		expect(nonGitNoRemote.notices.join("\n")).toContain("only supports git projects");
+
 		const invalid = await makeRuntime(config({ remote: "" }));
 		expect(invalid.runtime).toBeNull();
 		expect(invalid.errors.join("\n")).toContain('"sync.remote" is empty');

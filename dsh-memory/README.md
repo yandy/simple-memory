@@ -64,9 +64,9 @@ the same repository shares them:
     sync: { remote: "git@github.com:you/project-memory.git" }
 ```
 
-- **No configured or initialized remote**: startup reports a non-fatal sync configuration error and does
-  not contact a remote; local memory keeps working. To disable sync, set `sync: { enabled: false }` in the
-  plugin row config.
+- **No configured or initialized remote**: in a git project startup reports a non-fatal sync configuration
+  error and does not contact a remote; local memory keeps working. A non-git project only gets the
+  unsupported-environment notice. To disable sync, set `sync: { enabled: false }` in the plugin row config.
 - **There is no init command**: the next session start with this config clones into
   `<memoryDir>/.sync/repo` and records a baseline. Once initialized, `sync.remote` in the row config is
   only used for the **first** clone — afterwards the staged clone's `origin` is the source of truth, and

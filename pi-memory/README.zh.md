@@ -51,7 +51,8 @@ pi install npm:@yandy0725/pi-memory
 { "sync": { "remote": "git@github.com:you/project-memory.git" } }
 ```
 
-- **尚未配置或初始化远端**：启动会报一条非致命的同步配置错误，不会访问远端，本地记忆功能照常。
+- **尚未配置或初始化远端**：git 项目中启动会报一条非致命的同步配置错误，不会访问远端，本地记忆功能照常；
+  非 git 项目只报一条不支持该环境的预告。
   不需要同步时，在 `memory.json` 里设 `{ "sync": { "enabled": false } }`。
 - **没有 init 命令**：带上这份配置的下一次会话启动会自动 clone 到 `<memoryDir>/.sync/repo` 并建立基线。
 - 远端由你自己准备（空仓库可以），`git` 必须能非交互地 clone / push —— pi-memory 不保存任何凭据。

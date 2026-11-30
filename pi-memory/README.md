@@ -57,9 +57,9 @@ the same repository shares them:
 { "sync": { "remote": "git@github.com:you/project-memory.git" } }
 ```
 
-- **No configured or initialized remote**: startup reports a non-fatal sync configuration error and does
-  not contact a remote; local memory keeps working. To disable sync, set `{ "sync": { "enabled": false } }`
-  in `memory.json`.
+- **No configured or initialized remote**: in a git project startup reports a non-fatal sync configuration
+  error and does not contact a remote; local memory keeps working. A non-git project only gets the
+  unsupported-environment notice. To disable sync, set `{ "sync": { "enabled": false } }` in `memory.json`.
 - **There is no init command**: the next session start with this config clones into
   `<memoryDir>/.sync/repo` and records a baseline.
 - Prepare the remote yourself (an empty repository is fine) and make sure `git` can clone/push it

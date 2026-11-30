@@ -334,6 +334,15 @@ describe("sync 配置", () => {
 	});
 
 	// `mergeConfig` 不校验类型：手写配置里的 `"5000"` 会一路传到定时器 / 子进程 budget 上。
+	it("★非字符串 branch 按类型报错，不冒充「为空」", () => {
+		const cfg = mergeConfig(DEFAULT_CONFIG, {
+			sync: { enabled: true, remote: "git@example.com:o/r.git", branch: 42 },
+		});
+		expect(syncConfigErrors(cfg)).toEqual([
+			'sync is enabled but "sync.branch" must be a string (got 42) — set a branch name or disable sync by setting "sync.enabled": false in the host configuration',
+		]);
+	});
+
 	it("数字键不是数字 → 同样报一条，并原样带出值", () => {
 		const cfg = mergeConfig(DEFAULT_CONFIG, {
 			sync: { enabled: true, remote: "git@example.com:o/r.git", pushDebounceMs: "5000" },

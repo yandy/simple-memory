@@ -40,10 +40,11 @@ in every harness, or sharing silently stops working.
 
 ## Cross-device sync
 
-Both adapters enable sync by default. Until a remote is configured or initialized, memory stays local and
-startup reports a non-fatal sync configuration error without contacting a remote. Set `sync.remote` to share
-this project's memory across machines, or `sync.enabled: false` to opt out. See [pi-memory](./pi-memory),
-[dsh-memory](./dsh-memory) and the [reference](./docs/reference/pi-memory.zh.md#跨设备同步).
+Both adapters enable sync by default. In a git project without a configured or initialized remote, memory
+stays local and startup reports a non-fatal sync configuration error without contacting a remote; a non-git
+project only gets the unsupported-environment notice. Set `sync.remote` to share this project's memory
+across machines, or `sync.enabled: false` to opt out. See [pi-memory](./pi-memory), [dsh-memory](./dsh-memory)
+and the [reference](./docs/reference/pi-memory.zh.md#跨设备同步).
 
 One known behaviour: on `resume` / `fork` / `reload` pi keeps the index recorded in the transcript (changing
 it would break the prompt cache), so startup convergence still runs and the disk still updates, but **this

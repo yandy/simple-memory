@@ -39,10 +39,10 @@ pi install npm:@yandy0725/pi-memory
 
 ## 跨设备同步
 
-两个适配层都默认启用同步。尚未配置或初始化远端时，记忆只留在本机，启动会报一条非致命的同步配置错误，
-且不会访问远端。设置 `sync.remote` 可以让同一仓库在另一台机器上共用同一批记忆，设置
-`sync.enabled: false` 可以关闭同步。见 [pi-memory](./pi-memory)、[dsh-memory](./dsh-memory) 与
-[参考文档](./docs/reference/pi-memory.zh.md#跨设备同步)。
+两个适配层都默认启用同步。在 git 项目里尚未配置或初始化远端时，记忆只留在本机，启动会报一条非致命的
+同步配置错误，且不会访问远端；非 git 项目只报一条「不支持该环境」的预告。设置 `sync.remote` 可以让同一仓库
+在另一台机器上共用同一批记忆，设置 `sync.enabled: false` 可以关闭同步。见 [pi-memory](./pi-memory)、
+[dsh-memory](./dsh-memory) 与[参考文档](./docs/reference/pi-memory.zh.md#跨设备同步)。
 
 一个已知语义：pi 在 `resume` / `fork` / `reload` 里沿用会话开始时录制的索引（改它会破坏 prompt cache），
 所以启动收敛照常跑、磁盘照常更新，但**本会话的 `memory_index` 里看不到刚同步来的记忆**，直到下一次

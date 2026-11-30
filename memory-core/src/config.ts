@@ -321,7 +321,11 @@ export function syncConfigErrors(
 	} else if (options.initialized !== true && sync.remote.trim() === "") {
 		errors.push(`sync is enabled but "sync.remote" is empty — set "sync.remote" ${disableSyncHint}`);
 	}
-	if (typeof sync.branch !== "string" || sync.branch.trim() === "") {
+	if (typeof sync.branch !== "string") {
+		errors.push(
+			`sync is enabled but "sync.branch" must be a string (got ${String(sync.branch)}) — set a branch name ${disableSyncHint}`,
+		);
+	} else if (sync.branch.trim() === "") {
 		errors.push(`sync is enabled but "sync.branch" is empty — set a branch name ${disableSyncHint}`);
 	}
 	for (const key of ["pushDebounceMs", "autoTimeoutMs", "timeoutMs"] as const) {

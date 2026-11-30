@@ -232,7 +232,7 @@ describe("dsh sync wiring", { timeout: 60_000 }, () => {
 		const status = await memoryCommand(fake, agent);
 		for (const diagnostic of [
 			'"sync.remote" must be a string (got 42)',
-			'"sync.branch" is empty',
+			'"sync.branch" must be a string (got 42)',
 			'"sync.pullOnStart" must be true or false (got "no")',
 			'"sync.pushOnWrite" must be true or false (got 1)',
 			'"sync.pushDebounceMs" must be a positive number of milliseconds (got "5000")',
