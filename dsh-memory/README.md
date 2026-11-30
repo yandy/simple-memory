@@ -49,21 +49,24 @@ value here.
 - Per-turn auto-surfacing
 - Per-turn extraction (`extractMemories.enabled`, off by default)
 - `/dream` tidy-up
-- **Cross-device sync** (off by default) — push this project's memory to a git remote and share it with
+- **Cross-device sync** (on by default) — push this project's memory to a git remote and share it with
   another machine working on the same repository (see below)
 
-## Cross-device sync (optional, off by default)
+## Cross-device sync (enabled by default)
 
-Push **this project's** memory entries to a git remote so another machine working on the same
-repository shares them:
+Set `sync.remote` to push **this project's** memory entries to a git remote so another machine working on
+the same repository shares them:
 
 ```yaml
 - id: memory
   name: '@yandy0725/dsh-memory'
   config:
-    sync: { enabled: true, remote: "git@github.com:you/project-memory.git" }
+    sync: { remote: "git@github.com:you/project-memory.git" }
 ```
 
+- **No configured or initialized remote**: startup reports a non-fatal sync configuration error and does
+  not contact a remote; local memory keeps working. To disable sync, set `sync: { enabled: false }` in the
+  plugin row config.
 - **There is no init command**: the next session start with this config clones into
   `<memoryDir>/.sync/repo` and records a baseline. Once initialized, `sync.remote` in the row config is
   only used for the **first** clone — afterwards the staged clone's `origin` is the source of truth, and

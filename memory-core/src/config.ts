@@ -65,9 +65,9 @@ export interface ExtractMemoriesConfig {
  */
 export interface SyncConfig {
 	/**
-	 * opt-in：自动往远端写数据必须由用户显式承担（同 `extractMemories`）。
+	 * 默认启用；显式 `false` 完全关闭同步。
 	 *
-	 * **必须是布尔值**，而且消费方一律按 `=== true` 判定：这是一道**同意边界**，不是类型洁癖。
+	 * **必须是布尔值**，而且消费方一律按 `=== true` 判定：这是一道**开关边界**，不是类型洁癖。
 	 * 配置从宿主的 JSON 直接合并进来（`mergeConfig` 不校验类型），而 `"false"` 这种字符串在 JS 里
 	 * 是真值 —— 按真值判定就会把用户明写的「关」读成「开」，记忆继续往远端推，而校验出口还报「没问题」。
 	 * 不为 `true` 时其余键一律不校验（见 `syncConfigErrors`）。

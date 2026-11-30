@@ -141,8 +141,9 @@ Windows 上的 `/mnt/…`）、空值，以及「根存在但不是目录」或�
 ## 跨设备同步
 
 dsh-memory 可以把一个项目的记忆 entry 同步到**一个 git 远端**，同一仓库在另一台机器上打开时会落到
-同一份记忆。**默认关闭** —— 同步会把你的记忆写到远端，这份代价必须显式开启，与 `extractMemories`
-同理。引擎本身（三方差集、冲突收敛、manifest 基线、git 传输）与会话编排（门禁、`prepare`、启动与
+同一份记忆。同步**默认启用**；尚未配置或初始化远端时，启动会报一条非致命的同步配置错误，不访问远端，
+其余记忆功能照常。不需要同步时，在行 config 里设 `sync: { enabled: false }`。
+引擎本身（三方差集、冲突收敛、manifest 基线、git 传输）与会话编排（门禁、`prepare`、启动与
 手动轮次、换远端、写触发、收摊）与 pi 用的是同一份 `@yandy0725/memory-core` 代码；本节只写 **dsh 侧
 不一样**的部分 —— 配置来源、生命周期挂点、以及没有退出兜底。共享的 core 语义（同步范围、磁盘布局、
 冲突后缀规则、`status` 字段）见 [pi-memory 参考](./pi-memory.zh.md#跨设备同步)，这里完全一致。
@@ -158,7 +159,7 @@ dsh-memory 可以把一个项目的记忆 entry 同步到**一个 git 远端**�
 - id: memory
   name: '@yandy0725/dsh-memory'
   config:
-    sync: { enabled: true, remote: "git@github.com:you/simple-memory.git" }
+    sync: { remote: "git@github.com:you/simple-memory.git" }
 ```
 
 3. 开一次会话。第一个带着这份配置的根 agent `agent/created` 会**自动初始化**：clone 到一个唯一的
@@ -169,7 +170,8 @@ dsh-memory 可以把一个项目的记忆 entry 同步到**一个 git 远端**�
 「origin 是真相来源」衍生出的规则与 pi 完全一致（见上面的共享参考）：初始化之后暂存 clone 的
 `origin` 优先于 `sync.remote`；`sync.remote` 漂移是一条非致命提醒，不是错误；`enabled` /
 `pullOnStart` / `pushOnWrite` 按**类型**校验而不是按真值；初始化失败降级为只用本地记忆，配一条
-可读提醒。
+可读提醒。首次初始化之前空 `remote` 是非致命配置错误，错误会同时给出设置 remote 与
+`sync: { enabled: false }` 两种处理方法。
 
 ### 生命周期（dsh 特有）
 

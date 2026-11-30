@@ -43,20 +43,23 @@ initialise nothing.
 - **Automatic extraction** (off by default) — after each turn a sub-session picks out what is worth
   remembering and writes it through the same tool.
 - **`/dream`** — a headless tidy-up: merge duplicates, resolve contradictions, rebuild the index.
-- **Cross-device sync** (off by default) — push this project's memory to a git remote and share it with
+- **Cross-device sync** (on by default) — push this project's memory to a git remote and share it with
   another machine working on the same repository (see below).
 - Runs natively on Windows; no WSL needed.
 
-## Cross-device sync (optional, off by default)
+## Cross-device sync (enabled by default)
 
-Push **this project's** memory entries to a git remote so another machine working on the same
-repository shares them:
+Set `sync.remote` to push **this project's** memory entries to a git remote so another machine working on
+the same repository shares them:
 
 ```json
 // ~/.pi/agent/memory.json
-{ "sync": { "enabled": true, "remote": "git@github.com:you/project-memory.git" } }
+{ "sync": { "remote": "git@github.com:you/project-memory.git" } }
 ```
 
+- **No configured or initialized remote**: startup reports a non-fatal sync configuration error and does
+  not contact a remote; local memory keeps working. To disable sync, set `{ "sync": { "enabled": false } }`
+  in `memory.json`.
 - **There is no init command**: the next session start with this config clones into
   `<memoryDir>/.sync/repo` and records a baseline.
 - Prepare the remote yourself (an empty repository is fine) and make sure `git` can clone/push it
