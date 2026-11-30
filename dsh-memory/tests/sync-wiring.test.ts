@@ -169,6 +169,29 @@ describe("dsh sync wiring", { timeout: 60_000 }, () => {
 		expect(await stat(join(resolve(root), ".sync", "state", `${PROJECT_KEY}.json`))).toBeTruthy();
 	});
 
+	it("defaults sync on and explains how to disable it without harming local memory", async () => {
+		await seedLocal();
+		const fake = await setup({ memoryDir: root });
+		const agent = fake.makeAgent({ id: "s1", cwd: repo });
+
+		await expect(fake.emitter.agentCreated(agent)).resolves.toBeUndefined();
+
+		expect(sectionText(fake, agent)).toContain("Local note");
+		const listed = await memoryTool(fake, "s1").execute({ action: "list" }, {});
+		expect(listed.content).toContain("Local note");
+		const status = await memoryCommand(fake, agent);
+		expect(status.text).toContain(
+			'set "sync.remote" or disable sync by setting "sync.enabled": false in plugin row config',
+		);
+		expect(status.text).not.toContain("memory.json");
+		expect(
+			fake.logs.some(
+				(log) =>
+					log.level === "warn" && log.message.includes('disable sync by setting "sync.enabled": false in plugin row config'),
+			),
+		).toBe(true);
+	});
+
 	it.each(["empty-remote", "unreachable-remote"])(
 		"keeps the local index and tool healthy after %s initialization failure",
 		async (failure) => {

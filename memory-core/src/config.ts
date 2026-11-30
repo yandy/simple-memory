@@ -177,9 +177,9 @@ export const DEFAULT_CONFIG: MemoryConfig = {
 		maxAssistantChars: 2000,
 	},
 	sync: {
-		// 自动往远端写数据必须由用户显式承担：默认关闭（同 extractMemories）。
-		enabled: false,
-		// 空 remote 只在 enabled 为真时才算错（见 syncConfigErrors）：默认关闭时它只是占位。
+		// 默认启用；未配置 remote 时只禁用同步并给出可操作的非致命错误，其余记忆功能照常。
+		enabled: true,
+		// 空 remote 只在 enabled 为真且尚未初始化时才算错（见 syncConfigErrors）。
 		remote: "",
 		branch: "main",
 		pullOnStart: true,
@@ -295,14 +295,17 @@ export function syncConfigErrors(
 	if (typeof sync !== "object" || sync === null) return [];
 
 	const errors: string[] = [];
+	const enabled = sync.enabled === true;
+	const disableSyncHint = `or disable sync by setting "sync.enabled": false in ${configSource}`;
 	// 三个布尔键按**类型**校验，不按真值：`"enabled": "false"` 在 JS 里是真值，
 	// 只判真值的话用户明写的「关」会被当成「开」，而这个函数还返回空数组（= 配置没问题）。
-	// 自动往远端推数据必须由用户显式承担，所以「不是明确的 true」一律按关处理并报出来。
+	// 非法类型一律按关处理并报出来；开关本身已关时不重复附加关闭指引。
 	for (const key of ["enabled", "pullOnStart", "pushOnWrite"] as const) {
 		const value: unknown = sync[key];
 		if (typeof value !== "boolean") {
 			const shown = typeof value === "string" ? JSON.stringify(value) : String(value);
-			errors.push(`sync is disabled because "sync.${key}" must be true or false (got ${shown})`);
+			const action = enabled && key !== "enabled" ? ` — set a boolean value ${disableSyncHint}` : "";
+			errors.push(`sync is disabled because "sync.${key}" must be true or false (got ${shown})${action}`);
 		}
 	}
 	// 不是明确的 true 就到此为止：开关没开，它管辖的键不必逼用户先修（与消费方 `=== true` 同口径）。
@@ -311,15 +314,13 @@ export function syncConfigErrors(
 	// 非字符串是类型错误，不是「空」；initialized 只豁免空字符串。先查类型，避免 `.trim()` 把校验变成崩溃。
 	if (typeof sync.remote !== "string") {
 		errors.push(
-			`sync is enabled but "sync.remote" must be a string (got ${String(sync.remote)}) — set a remote URL or unset "sync.enabled"`,
+			`sync is enabled but "sync.remote" must be a string (got ${String(sync.remote)}) — set a remote URL ${disableSyncHint}`,
 		);
 	} else if (options.initialized !== true && sync.remote.trim() === "") {
-		errors.push(
-			`sync is enabled but "sync.remote" is empty — set "sync.remote" in ${configSource} or unset "sync.enabled"`,
-		);
+		errors.push(`sync is enabled but "sync.remote" is empty — set "sync.remote" ${disableSyncHint}`);
 	}
 	if (typeof sync.branch !== "string" || sync.branch.trim() === "") {
-		errors.push('sync is enabled but "sync.branch" is empty — set a branch name or unset "sync.enabled"');
+		errors.push(`sync is enabled but "sync.branch" is empty — set a branch name ${disableSyncHint}`);
 	}
 	for (const key of ["pushDebounceMs", "autoTimeoutMs", "timeoutMs"] as const) {
 		const value: unknown = sync[key];
@@ -327,7 +328,9 @@ export function syncConfigErrors(
 		// 子进程的 budget 上，那时是一句看不懂的失败而不是一条可读错误。
 		if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
 			const shown = typeof value === "string" ? JSON.stringify(value) : String(value);
-			errors.push(`sync is enabled but "sync.${key}" must be a positive number of milliseconds (got ${shown})`);
+			errors.push(
+				`sync is enabled but "sync.${key}" must be a positive number of milliseconds (got ${shown}) — set a positive number of milliseconds ${disableSyncHint}`,
+			);
 		}
 	}
 	return errors;

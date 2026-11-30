@@ -458,3 +458,46 @@ describe("index wiring — config errors", () => {
 		},
 	);
 });
+
+describe("index wiring — default sync config", () => {
+	let s: Awaited<ReturnType<typeof setupSession>>;
+
+	beforeEach(async () => {
+		s = await setupSession({ useDefaultSync: true });
+		resetWiringMocks();
+	});
+
+	afterEach(async () => {
+		await s.cleanup();
+	});
+
+	it("defaults sync on and explains how to disable it without harming local memory", async () => {
+		const notify = vi.fn();
+		const { pi, tools, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+
+		await expect(handlers["session_start"][0]({}, s.uiCtx(uiWith(notify)))).resolves.toBeUndefined();
+
+		expect(tools).toHaveLength(1);
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify.mock.calls[0][1]).toBe("error");
+		expect(notify.mock.calls[0][0]).toContain("pi-memory sync error:");
+		expect(notify.mock.calls[0][0]).toContain(
+			'set "sync.remote" or disable sync by setting "sync.enabled": false in memory.json',
+		);
+		expect(notify.mock.calls[0][0]).not.toContain("pi-memory config error:");
+
+		const event = sectionsEvent();
+		await handlers["before_agent_start"][0](event, s.uiCtx());
+		expect(event.systemPromptOptions.sections["memory_index"]).toBe(DISK_INDEX);
+		await expect(
+			tools[0].execute("default-sync-list", { action: "list" }, undefined, undefined, undefined),
+		).resolves.toBeDefined();
+
+		notify.mockClear();
+		await commands["memory"].handler("", s.uiCtx(uiWith(notify)));
+		expect(notify.mock.calls[0][0]).toContain(`Dir: ${s.dir}`);
+		expect(notify.mock.calls[0][0]).toContain('setting "sync.enabled": false in memory.json');
+		expect(notify.mock.calls[0][0]).not.toContain("Memory: misconfigured");
+	});
+});

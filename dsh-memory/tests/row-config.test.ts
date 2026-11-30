@@ -8,6 +8,14 @@ describe("resolveRowConfig", () => {
 	it("returns the defaults verbatim for undefined (no warnings, no error)", () => {
 		const { config, warnings, error } = resolveRowConfig(undefined);
 		expect(config).toEqual({ ...DEFAULT_CONFIG, memoryDir: expandTilde(defaultMemoryRoot()) });
+		expect(config.sync.enabled).toBe(true);
+		expect(warnings).toEqual([]);
+		expect(error).toBeNull();
+	});
+
+	it("keeps sync explicitly disabled when requested", () => {
+		const { config, warnings, error } = resolveRowConfig({ sync: { enabled: false } });
+		expect(config.sync.enabled).toBe(false);
 		expect(warnings).toEqual([]);
 		expect(error).toBeNull();
 	});

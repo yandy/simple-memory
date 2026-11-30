@@ -83,6 +83,9 @@ describe("装配与门禁", () => {
 		expect(result.runtime).toBeNull();
 		expect(result.errors).toHaveLength(1);
 		expect(result.errors[0]).toContain('"sync.remote"');
+		expect(result.errors[0]).toContain(
+			'or disable sync by setting "sync.enabled": false in the host configuration',
+		);
 		expect(h.events).not.toContain("backend:init");
 		expect(h.deviceCreated()).toBe(false);
 		expect(h.manifestExists()).toBe(false);
