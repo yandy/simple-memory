@@ -8,8 +8,48 @@ describe("resolveRowConfig", () => {
 	it("returns the defaults verbatim for undefined (no warnings, no error)", () => {
 		const { config, warnings, error } = resolveRowConfig(undefined);
 		expect(config).toEqual({ ...DEFAULT_CONFIG, memoryDir: expandTilde(defaultMemoryRoot()) });
+		expect(config.sync.enabled).toBe(true);
 		expect(warnings).toEqual([]);
 		expect(error).toBeNull();
+	});
+
+	it("keeps sync explicitly disabled when requested", () => {
+		const { config, warnings, error } = resolveRowConfig({ sync: { enabled: false } });
+		expect(config.sync.enabled).toBe(false);
+		expect(warnings).toEqual([]);
+		expect(error).toBeNull();
+	});
+
+	it("preserves invalid sync values for core validation instead of replacing them with defaults", () => {
+		const { config, warnings } = resolveRowConfig({
+			sync: {
+				enabled: "false",
+				remote: 42,
+				branch: 42,
+				pullOnStart: "no",
+				pushOnWrite: 1,
+				pushDebounceMs: "5000",
+				autoTimeoutMs: "auto",
+				timeoutMs: "manual",
+			},
+		});
+		expect(config.sync).toMatchObject({
+			enabled: "false",
+			remote: 42,
+			branch: 42,
+			pullOnStart: "no",
+			pushOnWrite: 1,
+			pushDebounceMs: "5000",
+			autoTimeoutMs: "auto",
+			timeoutMs: "manual",
+		});
+		expect(warnings).toHaveLength(8);
+		expect(warnings.every((warning) => warning.includes("preserved for sync validation"))).toBe(true);
+	});
+
+	it("preserves null and non-object sync subtrees for core's silent-disabled semantics", () => {
+		expect(resolveRowConfig({ sync: null }).config.sync).toBeNull();
+		expect(resolveRowConfig({ sync: "yes" }).config.sync).toBe("yes");
 	});
 
 	it("treats null the same as undefined (empty row config)", () => {

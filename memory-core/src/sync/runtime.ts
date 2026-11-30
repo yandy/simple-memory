@@ -154,9 +154,10 @@ export async function createSyncRuntime(options: SyncRuntimeOptions): Promise<{
 	const notices: string[] = [];
 
 	if (identity.kind !== "git") {
-		// 环境不支持（非 git 项目）是**降级**，不是故障：走预告通道，别让宿主把它渲染成红色 Error。
+		// 环境不支持（非 git 项目）是**降级**，不是故障：只走预告通道，别让宿主渲染成红色 Error。
+		// 配置错误也不报：这个项目无论配什么都不可能同步，追加 missing-remote 只会让用户白忙。
 		if (enabled) notices.push("Memory sync v1 only supports git projects; sync is disabled for this session.");
-		return { runtime: null, errors: syncConfigErrors(config, { configSource }).map(syncErrorMessage), notices };
+		return { runtime: null, errors: [], notices };
 	}
 	if (!enabled)
 		return { runtime: null, errors: syncConfigErrors(config, { configSource }).map(syncErrorMessage), notices };

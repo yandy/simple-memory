@@ -366,6 +366,8 @@ export interface SetupSessionOptions {
 	surfacing?: boolean;
 	/** 默认 true：把 `DISK_INDEX` 写进 `MEMORY.md`。 */
 	withDiskIndex?: boolean;
+	/** 默认 false：普通用例显式关闭同步；true 时不写 sync 键，验证生产默认值。 */
+	useDefaultSync?: boolean;
 }
 
 /**
@@ -399,6 +401,7 @@ export async function setupSession(opts: SetupSessionOptions = {}): Promise<Sess
 	if (opts.model !== null) initial.defaults = { model: opts.model ?? "test/model" };
 	if (opts.extract) initial.extractMemories = { enabled: true };
 	if (opts.surfacing === false) initial.autoSurfacing = { enabled: false };
+	if (opts.useDefaultSync !== true) initial.sync = { enabled: false };
 	await writeConfig(initial);
 
 	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);

@@ -47,19 +47,22 @@ dsh plugin --profile web add file:/abs/path/to/dsh-memory
 - 每轮自动召回
 - 每轮自动提取（`extractMemories.enabled` 默认关闭）
 - `/dream` 整理
-- **跨设备同步**（默认关闭）—— 把当前项目的记忆推进一个 git 远端，另一台机器打开同一仓库时共用（见下）
+- **跨设备同步**（默认启用）—— 把当前项目的记忆推进一个 git 远端，另一台机器打开同一仓库时共用（见下）
 
-## 跨设备同步（可选，默认关闭）
+## 跨设备同步（默认启用）
 
-把**当前项目**的记忆 entry 推进一个 git 远端，同一仓库在另一台机器上打开时共用一份：
+设置 `sync.remote`，把**当前项目**的记忆 entry 推进一个 git 远端，同一仓库在另一台机器上打开时共用一份：
 
 ```yaml
 - id: memory
   name: '@yandy0725/dsh-memory'
   config:
-    sync: { enabled: true, remote: "git@github.com:you/project-memory.git" }
+    sync: { remote: "git@github.com:you/project-memory.git" }
 ```
 
+- **尚未配置或初始化远端**：git 项目中启动会报一条非致命的同步配置错误，不会访问远端，本地记忆功能照常；
+  非 git 项目只报一条不支持该环境的预告。
+  不需要同步时，在行 config 里设 `sync: { enabled: false }`。
 - **没有 init 命令**：下一次会话启动时按这份配置 clone 到 `<memoryDir>/.sync/repo` 并记下基线。初始化
   之后，行 config 里的 `sync.remote` 只用于**首次** clone —— 之后暂存 clone 的 `origin` 才是真相来源，
   `sync.remote` 留空或与 origin 不一致只会产生一条非致命提醒（`/memory sync remote <url>` 改 origin，

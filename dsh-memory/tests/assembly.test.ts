@@ -48,9 +48,9 @@ function memoryDirFor(projectDir: string): string {
 	return join(resolve(root), "local", projectDirName(resolve(projectDir)));
 }
 
-/** 行 config：只覆盖 `memoryDir`，其余走 core 默认值。 */
+/** 非同步用例显式关闭同步，避免默认配置错误污染它们要观察的通知。 */
 function rowConfig(over: Record<string, unknown> = {}): Record<string, unknown> {
-	return { memoryDir: root, ...over };
+	return { memoryDir: root, sync: { enabled: false }, ...over };
 }
 
 /** 先在磁盘上放一条 entry：新目录的 `MEMORY.md` 不存在，索引快照会是空串。 */

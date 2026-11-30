@@ -75,6 +75,21 @@ describe("装配与门禁", () => {
 		expect(existsSync(h.syncRoot)).toBe(false);
 	});
 
+	it("非 git 项目 + 未配置 remote：只报环境预告，不再叠加 missing-remote 配置错误", async () => {
+		const h = await createSyncRuntimeHarness();
+		harnesses.push(h);
+		const result = await h.create({
+			identity: { kind: "local", key: "/tmp/some-project" },
+			config: { remote: "" },
+		});
+
+		expect(result.runtime).toBeNull();
+		expect(result.notices).toEqual(["Memory sync v1 only supports git projects; sync is disabled for this session."]);
+		// 预置 remote 同样无效：告诉用户去配 remote 只会让他白忙。
+		expect(result.errors).toEqual([]);
+		expect(h.backendContexts).toEqual([]);
+	});
+
 	it("非法配置：返回配置错误，且不 init、不建 device、不写 manifest", async () => {
 		const h = await createSyncRuntimeHarness();
 		harnesses.push(h);
@@ -83,6 +98,9 @@ describe("装配与门禁", () => {
 		expect(result.runtime).toBeNull();
 		expect(result.errors).toHaveLength(1);
 		expect(result.errors[0]).toContain('"sync.remote"');
+		expect(result.errors[0]).toContain(
+			'or disable sync by setting "sync.enabled": false in the host configuration',
+		);
 		expect(h.events).not.toContain("backend:init");
 		expect(h.deviceCreated()).toBe(false);
 		expect(h.manifestExists()).toBe(false);

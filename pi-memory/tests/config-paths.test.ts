@@ -234,6 +234,10 @@ describe("loadConfig", () => {
 		expect((await loadConfig(ctx(false))).config.lock).toEqual({ timeoutMs: 5000, snapshotKeep: 5 });
 	});
 
+	it("inherits enabled sync by default", async () => {
+		expect((await loadConfig(ctx(false))).config.sync.enabled).toBe(true);
+	});
+
 	it("re-exports sync validation separately from fatal model validation", async () => {
 		const { config: cfg } = await loadConfig(ctx(false));
 		const sync: SyncConfig = { ...cfg.sync, enabled: true, remote: "" };
@@ -241,7 +245,7 @@ describe("loadConfig", () => {
 
 		// core 不内置宿主的文件名：pi 把它注入进去（生产路径见 `createPiSyncRuntime`）
 		expect(syncConfigErrors(withBadSync, { configSource: "memory.json" })).toEqual([
-			'sync is enabled but "sync.remote" is empty — set "sync.remote" in memory.json or unset "sync.enabled"',
+			'sync is enabled but "sync.remote" is empty — set "sync.remote" to a git remote URL in memory.json (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in memory.json',
 		]);
 		expect(modelConfigErrors(withBadSync, () => true)).toEqual([]);
 	});

@@ -202,7 +202,7 @@ importers:
     dependencies:
       '@yandy0725/memory-core':
         specifier: ^2.3.0
-        version: 2.4.0
+        version: link:../memory-core
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.8

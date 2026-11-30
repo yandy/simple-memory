@@ -169,6 +169,82 @@ describe("dsh sync wiring", { timeout: 60_000 }, () => {
 		expect(await stat(join(resolve(root), ".sync", "state", `${PROJECT_KEY}.json`))).toBeTruthy();
 	});
 
+	it("defaults sync on and explains how to disable it without harming local memory", async () => {
+		await seedLocal();
+		const fake = await setup({ memoryDir: root });
+		const agent = fake.makeAgent({ id: "s1", cwd: repo });
+
+		await expect(fake.emitter.agentCreated(agent)).resolves.toBeUndefined();
+
+		expect(sectionText(fake, agent)).toContain("Local note");
+		const listed = await memoryTool(fake, "s1").execute({ action: "list" }, {});
+		expect(listed.content).toContain("Local note");
+		const status = await memoryCommand(fake, agent);
+		expect(status.text).toContain(
+			'set "sync.remote" to a git remote URL in plugin row config',
+		);
+		expect(status.text).not.toContain("memory.json");
+		expect(
+			fake.logs.some(
+				(log) =>
+					log.level === "warn" && log.message.includes('disable sync by setting "sync.enabled": false in plugin row config'),
+			),
+		).toBe(true);
+	});
+
+	it("fails closed when enabled has the wrong type even with a valid remote", async () => {
+		await seedLocal();
+		const fake = await setup({
+			memoryDir: root,
+			sync: { ...syncConfig({ pullOnStart: true }), enabled: "false" },
+		});
+		const agent = fake.makeAgent({ id: "s1", cwd: repo });
+
+		await expect(fake.emitter.agentCreated(agent)).resolves.toBeUndefined();
+
+		const status = await memoryCommand(fake, agent);
+		expect(status.text).toContain('sync is disabled because "sync.enabled" must be true or false (got "false")');
+		expect(status.text).not.toContain('or disable sync by setting "sync.enabled": false');
+		expect(status.text).toContain("Sync: disabled");
+		expect(await stat(join(resolve(root), ".sync")).catch(() => null)).toBeNull();
+		const listed = await memoryTool(fake, "s1").execute({ action: "list" }, {});
+		expect(listed.content).toContain("Local note");
+	});
+
+	it("passes every invalid sync child through to core validation", async () => {
+		const fake = await setup({
+			memoryDir: root,
+			sync: {
+				enabled: true,
+				remote: 42,
+				branch: 42,
+				pullOnStart: "no",
+				pushOnWrite: 1,
+				pushDebounceMs: "5000",
+				autoTimeoutMs: "auto",
+				timeoutMs: "manual",
+			},
+		});
+		const agent = fake.makeAgent({ id: "s1", cwd: repo });
+
+		await expect(fake.emitter.agentCreated(agent)).resolves.toBeUndefined();
+
+		const status = await memoryCommand(fake, agent);
+		for (const diagnostic of [
+			'"sync.remote" must be a string (got 42)',
+			'"sync.branch" must be a string (got 42)',
+			'"sync.pullOnStart" must be true or false (got "no")',
+			'"sync.pushOnWrite" must be true or false (got 1)',
+			'"sync.pushDebounceMs" must be a positive number of milliseconds (got "5000")',
+			'"sync.autoTimeoutMs" must be a positive number of milliseconds (got "auto")',
+			'"sync.timeoutMs" must be a positive number of milliseconds (got "manual")',
+		]) {
+			expect(status.text).toContain(diagnostic);
+		}
+		expect(status.text).toContain('or disable sync by setting "sync.enabled": false in plugin row config');
+		expect(await stat(join(resolve(root), ".sync")).catch(() => null)).toBeNull();
+	});
+
 	it.each(["empty-remote", "unreachable-remote"])(
 		"keeps the local index and tool healthy after %s initialization failure",
 		async (failure) => {

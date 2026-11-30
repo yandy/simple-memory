@@ -567,6 +567,24 @@ describe.skipIf(!GIT)("index wiring — sync startup", { timeout: 60_000 }, () =
 		expect(notify.mock.calls[0][0]).toContain(`Dir: ${s.dir}`);
 	});
 
+	it("reports only the non-git notice when sync is on but no remote is configured", async () => {
+		projectIdentityMock.mockResolvedValueOnce({ kind: "local", key: s.cwd });
+		await enableSync({ remote: "" });
+		const notify = vi.fn();
+		const { pi, tools, handlers } = createFakePi();
+		memoryFactory(pi as any);
+
+		await handlers["session_start"][0]({}, s.uiCtx(uiWith(notify)));
+
+		expect(tools).toHaveLength(1);
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify.mock.calls[0][1]).toBe("info");
+		expect(notify.mock.calls[0][0]).toContain("v1 only supports git projects");
+		// 非 git 项目里配置 remote 也没用：不得再叠加一条 missing-remote 错误。
+		expect(notify.mock.calls[0][0]).not.toContain("sync is enabled but");
+		expect(notify.mock.calls[0][0]).not.toContain("pi-memory sync error:");
+	});
+
 	it("keeps memory usable after an unreachable remote and recovers through the same runtime on sync pull", async () => {
 		const missingRemote = join(s.cwd, "not-there", "remote.git");
 		await enableSync({ remote: missingRemote, pullOnStart: true, autoTimeoutMs: 1_000 });

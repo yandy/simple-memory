@@ -54,9 +54,9 @@ async function makeGitRepo(remote: string): Promise<string> {
 	return repo;
 }
 
-/** dsh 的行 config：只覆盖 `memoryDir`，其余走 core 默认值（与 store-registry/assembly 同式）。 */
+/** 跨宿主共享用例不关同步语义，显式关闭以隔离默认 remote 缺失的诊断。 */
 function rowConfig(): Record<string, unknown> {
-	return { memoryDir: root };
+	return { memoryDir: root, sync: { enabled: false } };
 }
 
 /** core 对一份目录会用到的 MemoryStore 构造参数（与 dsh 的 store-registry 同一套默认值窗口）。 */

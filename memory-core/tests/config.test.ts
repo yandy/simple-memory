@@ -212,9 +212,9 @@ describe("mergeConfig", () => {
 });
 
 describe("sync 配置", () => {
-	it("默认值：关闭，且每个键的类型都对（dsh 的行 config 白名单从 DEFAULT_CONFIG 派生，类型即校验）", () => {
+	it("默认值：开启，且每个键的类型都对（dsh 的行 config 白名单从 DEFAULT_CONFIG 派生，类型即校验）", () => {
 		expect(DEFAULT_CONFIG.sync).toEqual({
-			enabled: false,
+			enabled: true,
 			remote: "",
 			branch: "main",
 			pullOnStart: true,
@@ -246,14 +246,14 @@ describe("sync 配置", () => {
 			branch: "main",
 			pushDebounceMs: 5000,
 		});
-		expect(DEFAULT_CONFIG.sync.enabled).toBe(false);
+		expect(DEFAULT_CONFIG.sync.enabled).toBe(true);
 		expect(DEFAULT_CONFIG.sync.remote).toBe("");
 	});
 
-	it("syncConfigErrors：enabled 而 remote 为空 → 一条指向配置来源的可读错误", () => {
-		const errors = syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: true } }));
+	it("syncConfigErrors：默认 enabled 而 remote 为空 → 一条指向配置来源的可读错误", () => {
+		const errors = syncConfigErrors(DEFAULT_CONFIG);
 		expect(errors).toEqual([
-			'sync is enabled but "sync.remote" is empty — set "sync.remote" in the host configuration or unset "sync.enabled"',
+			'sync is enabled but "sync.remote" is empty — set "sync.remote" to a git remote URL in the host configuration (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 		// 初始化不是一条命令（它在启动路径上自动发生）：文案再把用户指向那条已移除的命令，
 		// 他敲下去只会得到「没有这个命令」，而真正该改的那个键一个字都没提到。
@@ -267,7 +267,7 @@ describe("sync 配置", () => {
 		const errors = syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: true } }), {
 			configSource: "plugin row config",
 		});
-		expect(errors[0]).toContain('set "sync.remote" in plugin row config');
+		expect(errors[0]).toContain('set "sync.remote" to a git remote URL in plugin row config');
 	});
 
 	// 已初始化之后，origin 才是「同步到底去哪儿」的真相来源，配置里的 remote 只是「未初始化时的输入」。
@@ -292,7 +292,7 @@ describe("sync 配置", () => {
 		expect(
 			syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: true, remote: 42 } }), { initialized: true }),
 		).toEqual([
-			'sync is enabled but "sync.remote" must be a string (got 42) — set a remote URL or unset "sync.enabled"',
+			'sync is enabled but "sync.remote" must be a string (got 42) — set "sync.remote" to a git remote URL in the host configuration (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 		// 开关本身仍然是无条件校验的：`initialized` 只放宽 remote，不放宽同意边界
 		expect(
@@ -300,10 +300,12 @@ describe("sync 配置", () => {
 		).toHaveLength(1);
 	});
 
-	it("未启用 → 空数组（remote 为空也不报）", () => {
-		expect(syncConfigErrors(DEFAULT_CONFIG)).toEqual([]);
+	it("显式未启用 → 空数组（remote 为空也不报）", () => {
+		expect(syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: false } }))).toEqual([]);
 		// 显式写了坏值但保持关闭：同样一条都不报 —— 关掉的开关不该逼用户先去修别的键。
-		expect(syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { branch: "", pushDebounceMs: 0 } }))).toEqual([]);
+		expect(
+			syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: false, branch: "", pushDebounceMs: 0 } })),
+		).toEqual([]);
 	});
 
 	it("branch 为空 / 三个数字键非正数 → 各一条错误", () => {
@@ -324,17 +326,29 @@ describe("sync 配置", () => {
 		expect(errors[1]).toContain('"sync.pushDebounceMs"');
 		expect(errors[2]).toContain('"sync.autoTimeoutMs"');
 		expect(errors[3]).toContain('"sync.timeoutMs"');
-		// 消息要能让用户动手：名字里带键，值也带出来。
+		// 消息要能让用户动手：名字里带键，值也带出来；默认开启时也能直接关掉同步。
 		expect(errors[2]).toContain("-1");
+		for (const error of errors) {
+			expect(error).toContain('or disable sync by setting "sync.enabled": false in the host configuration');
+		}
 	});
 
 	// `mergeConfig` 不校验类型：手写配置里的 `"5000"` 会一路传到定时器 / 子进程 budget 上。
+	it("★非字符串 branch 按类型报错，不冒充「为空」", () => {
+		const cfg = mergeConfig(DEFAULT_CONFIG, {
+			sync: { enabled: true, remote: "git@example.com:o/r.git", branch: 42 },
+		});
+		expect(syncConfigErrors(cfg)).toEqual([
+			'sync is enabled but "sync.branch" must be a string (got 42) — set a branch name or disable sync by setting "sync.enabled": false in the host configuration',
+		]);
+	});
+
 	it("数字键不是数字 → 同样报一条，并原样带出值", () => {
 		const cfg = mergeConfig(DEFAULT_CONFIG, {
 			sync: { enabled: true, remote: "git@example.com:o/r.git", pushDebounceMs: "5000" },
 		});
 		expect(syncConfigErrors(cfg)).toEqual([
-			'sync is enabled but "sync.pushDebounceMs" must be a positive number of milliseconds (got "5000")',
+			'sync is enabled but "sync.pushDebounceMs" must be a positive number of milliseconds (got "5000") — set a positive number of milliseconds or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 	});
 
@@ -344,7 +358,7 @@ describe("sync 配置", () => {
 			sync: { enabled: true, remote: 42, branch: "main" },
 		});
 		expect(syncConfigErrors(cfg)).toEqual([
-			'sync is enabled but "sync.remote" must be a string (got 42) — set a remote URL or unset "sync.enabled"',
+			'sync is enabled but "sync.remote" must be a string (got 42) — set "sync.remote" to a git remote URL in the host configuration (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 	});
 
@@ -376,10 +390,36 @@ describe("sync 配置", () => {
 		// 文案要点名「同步因此是关的」：用户写 "false" 的意图就是关，报出来的必须是这件事
 	});
 
+	it("enabled 自身类型错误保持单条且不带冗余关闭提示", () => {
+		expect(syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: "false" } }))).toEqual([
+			'sync is disabled because "sync.enabled" must be true or false (got "false")',
+		]);
+	});
+
+	it("enabled=true 时子布尔键类型错误也带显式关闭提示", () => {
+		const cfg = mergeConfig(DEFAULT_CONFIG, {
+			sync: { remote: "git@example.com:o/r.git", pullOnStart: "yes", pushOnWrite: 1 },
+		});
+		expect(syncConfigErrors(cfg)).toEqual([
+			'sync is disabled because "sync.pullOnStart" must be true or false (got "yes") — set a boolean value or disable sync by setting "sync.enabled": false in the host configuration',
+			'sync is disabled because "sync.pushOnWrite" must be true or false (got 1) — set a boolean value or disable sync by setting "sync.enabled": false in the host configuration',
+		]);
+	});
+
 	it("enabled 明确为 false → 一条都不报，即使它管辖的键全是坏值", () => {
-		expect(syncConfigErrors(mergeConfig(DEFAULT_CONFIG, { sync: { enabled: false, remote: "", branch: 3 } }))).toEqual(
-			[],
-		);
+		const cfg = mergeConfig(DEFAULT_CONFIG, {
+			sync: {
+				enabled: false,
+				pullOnStart: "no",
+				pushOnWrite: 1,
+				remote: 42,
+				branch: 3,
+				pushDebounceMs: 0,
+				autoTimeoutMs: "auto",
+				timeoutMs: null,
+			},
+		});
+		expect(syncConfigErrors(cfg)).toEqual([]);
 	});
 
 	it("顺序：三个布尔键 → remote → branch → 三个数字键", () => {
@@ -387,8 +427,8 @@ describe("sync 配置", () => {
 			sync: { enabled: true, pullOnStart: "yes", remote: "git@example.com:o/r.git", pushDebounceMs: -1 },
 		});
 		expect(syncConfigErrors(cfg)).toEqual([
-			'sync is disabled because "sync.pullOnStart" must be true or false (got "yes")',
-			'sync is enabled but "sync.pushDebounceMs" must be a positive number of milliseconds (got -1)',
+			'sync is disabled because "sync.pullOnStart" must be true or false (got "yes") — set a boolean value or disable sync by setting "sync.enabled": false in the host configuration',
+			'sync is enabled but "sync.pushDebounceMs" must be a positive number of milliseconds (got -1) — set a positive number of milliseconds or disable sync by setting "sync.enabled": false in the host configuration',
 		]);
 	});
 });

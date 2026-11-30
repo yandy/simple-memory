@@ -32,7 +32,7 @@
     "maxAssistantChars": 2000
   },
   "sync": {
-    "enabled": false,
+    "enabled": true,
     "remote": "",
     "branch": "main",
     "pullOnStart": true,
@@ -79,7 +79,7 @@
 | `extractMemories.maxToolResultChars` | `500` | ⭐ 单条 `tool_result` 渲染的字符上限 |
 | `extractMemories.maxAssistantChars` | `2000` | ⭐ 单条 assistant 文本渲染的字符上限（user 消息从不截断） |
 | `extractMemories.sessionPersistence.*` | 继承 `defaults` | 把 extract 会话落盘 |
-| `sync.enabled` | `false` | ⭐ 开启跨设备同步。按**类型**校验：`"enabled": "false"` 这种字符串会报成「sync is disabled because …」，绝不会被当真值读成开 |
+| `sync.enabled` | `true` | ⭐ 跨设备同步默认启用；显式设 `false` 完全关闭。按**类型**校验：`"enabled": "false"` 这种字符串会报成「sync is disabled because …」，绝不会被当真值读成开 |
 | `sync.remote` | `""` | ⭐ git 远端 URL，**只供首次初始化**使用。空值只在 `enabled` 为真且尚未初始化时算错；初始化之后真相来源是暂存 clone 的 `origin` |
 | `sync.branch` | `"main"` | ⭐ 本项目同步的远端分支 |
 | `sync.pullOnStart` | `true` | ⭐ 会话启动时跑一轮收敛（一轮 push：先收敛再发布），排在索引值选定**之前**。`false` 仍会 prepare（并在首次使用时初始化），只是永不自动 fetch/pull/push |
@@ -104,7 +104,13 @@ pi-memory 没有自己的包级开关 —— `memory.json` 里的顶层 `enabled
 
 ## 跨设备同步
 
-pi-memory 可以把一个项目的记忆 entry 复制到**一个 git 远端**，同一仓库在另一台机器上打开时落到同一批记忆上。它**默认关闭** —— 同步会把记忆写到远端，这笔代价必须由用户显式承担（同 `extractMemories`）。
+pi-memory 可以把一个项目的记忆 entry 复制到**一个 git 远端**，同一仓库在另一台机器上打开时落到同一批记忆上。同步**默认启用**；在 git 项目中尚未配置或初始化远端时，启动会报一条非致命的同步配置错误，不访问远端，其余记忆功能照常。非 git 项目只报一条不支持该环境的预告，不叠加 remote 未配置错误。
+
+不需要同步时，在 `memory.json` 里显式关闭：
+
+```json
+{ "sync": { "enabled": false } }
+```
 
 ### 配置即初始化：没有 `/memory sync init`
 
@@ -112,7 +118,7 @@ pi-memory 可以把一个项目的记忆 entry 复制到**一个 git 远端**，
 2. 在 `memory.json` 里指向它：
 
 ```json
-{ "sync": { "enabled": true, "remote": "git@github.com:you/simple-memory.git" } }
+{ "sync": { "remote": "git@github.com:you/simple-memory.git" } }
 ```
 
 3. 启动一个会话。带这份配置的第一次 `session_start` 会**自动初始化**：先 clone 到唯一 staging，完成后原子发布为 `<memoryDir>/.sync/repo`，再写出这个项目的首份基线。初始化与换 origin 经有界根锁串行；失败/abort 只清自己的 staging，绝不删除另一进程已经发布的 clone。这里刻意**没有 `/memory sync init`** 命令 —— 它第一次执行可能是一次慢 clone，而「敲了却没生效」又多一个要排查的状态（URL 写错？远端连不上？），并不比改一行配置省事。
@@ -121,7 +127,7 @@ pi-memory 可以把一个项目的记忆 entry 复制到**一个 git 远端**，
 
 - **初始化之后，暂存 clone 的 `origin` 才是权威**，不是 `sync.remote`。之后把 `sync.remote` 留空，同步照常工作。
 - **配置 remote 与 `origin` 不一致是非致命的**：每个会话一条错误提醒（`sync.remote differs from the initialized origin; continuing to use origin …`），`/memory sync status` 两行并报，之后每一轮仍按 `origin` 走。不禁用同步、不碰本地记忆。真要改用它：`/memory sync remote <url>`。
-- **首次初始化之前** `sync.enabled: true` + 空 `sync.remote` 才是配置错误（同步报不可用，其余记忆功能照常）。初始化之后空 `remote` 不再是错误。
+- **首次初始化之前**空 `sync.remote` 是配置错误；同步默认启用，所以不写 `sync` 配置也会遇到。错误会同时给出设置 `sync.remote`（附一个示例远端地址）与设 `"sync.enabled": false` 两种处理方法。同步报不可用，其余记忆功能照常；初始化之后空 `remote` 不再是错误。
 - `enabled`、`pullOnStart`、`pushOnWrite` 按**类型**校验，不看真值：`"enabled": "false"` 会报成 `sync is disabled because …`，绝不会被默默读成开。
 - 初始化失败（没有 `git`、断网、URL 写错、没有权限）一律**非致命**：会话只用本地记忆继续跑，一条可读的错误提醒解释原因。修好之后，下次会话启动 —— 或一次显式 `/memory sync pull` / `push` —— 会重走同一条幂等的初始化。
 - 若 `<memoryDir>` 自己就是 git 仓库：它的 remote 与目标 URL **相同**时初始化**拒绝**（两个写入者推同一个远端是丢数据的标准姿势）；指向别处只给一条 warning —— 暂存 clone 是独立的，绝不动你自己的仓库。
@@ -174,7 +180,7 @@ session_shutdown
 - **一轮 push 就是完整的一次收敛**：传输段（fetch）→ 对基线做三方差集并应用（快照、落盘、重建索引）→ 发布段。所以启动那一轮既把别的设备写的东西拉下来，也把上个会话没推出去的补推上去。这也正是「一轮 push」而不是「先 pull 再 push」的原因：进程内的脏标记只认得**本进程**写过的内容。prepare 与启动 push 共用一份 `sync.autoTimeoutMs` deadline；prepare 耗尽时就跳过 push 并给出非致命的「下一轮再推」预告（`pi-memory sync notice: …`，info 级），绝不再发起一次 1ms 网络轮。
 - **`pullOnStart: false` 仍会 prepare** —— 只是永不自动 fetch/pull/push。首次初始化与「上次初始化失败」的恢复仍然发生在会话启动时。键名保持既有契约：启动那一轮 push 本身就包含拉取与发布。
 - **已有本地 entry**：初始化新基线时，prepare 会在任何启动 push **之前**提示可能产生确定性的冲突副本；同一份基线只提示一次，不会每次启动都重复。这条是**预告，不是错误**：以 info 级 `pi-memory sync notice: …` 通知，`/memory` 里单列一行 `Sync notice:`；只有真正的失败才用 `pi-memory sync error: …` 与持久错误态。
-- **非 git 项目**：`sync.enabled` 为真但当前项目不是 git 仓库时，v1 不做任何同步初始化。这条同样是**预告，不是错误**：以 info 级 `pi-memory sync notice: …` 通知一次，`/memory` 里出现在 `Sync notice:` 下，`/memory sync` 会原样给出这个原因而不是「未启用」。
+- **非 git 项目**：`sync.enabled` 为真但当前项目不是 git 仓库时，v1 不做任何同步初始化。这条同样是**预告，不是错误**：以 info 级 `pi-memory sync notice: …` 通知一次，`/memory` 里出现在 `Sync notice:` 下，`/memory sync` 会原样给出这个原因而不是「未启用」。这时候也不会再报「remote 未配置」—— 该项目本来就无法同步，配 remote 也无济于事。
 - **写入触发**：每一次成功的 entry 写入（`memory` 工具、一整轮 `/dream`、extract 的落盘）都会给去抖上弦。`pushOnWrite: false` 装的是空转触发器 —— 不自动发布任何东西，手动命令照常可用。
 - **退出兜底**：即使去抖还没到点也 flush 一次，这一轮的上限是 `sync.autoTimeoutMs`；在途等待的上限仍是既有写入用的 `lock.timeoutMs`。flush 失败只产生一条 `Memory sync flush failed: … local changes will be retried at the next session start.` —— 内容仍在本地，下一轮就会补推：下次会话启动（`pullOnStart` 默认开启）或下一次写入的去抖推送。若 `pushOnWrite` 与 `pullOnStart` 都关了，用 `/memory sync push`。
 - **录制索引（已知语义，不是 bug）**：`resume` / `fork` / `reload` 冻结 transcript 里录制的索引值。启动收敛照样跑、磁盘照样更新，但同步来的记忆**不会**出现在本会话的 `memory_index` 里，直到下一次 compaction（或下一个会话）。`/memory sync status` 的最后一行会说明这一点。
@@ -378,7 +384,7 @@ Sync: ready
 - `Inject` 用**注入**口径（`memIndexInjectMax*`），统计窗口内的行数与字节数 —— 即真正会进 `memory_index` section 的索引文本（截断标记本身不计入）。它与真正注入的值由同一份窗口代码算出来，不可能漂移。注意两行的口径不同：`Index` 数的是**非空**行，`Inject` 数的是窗口内的**全部**行，所以规范索引（LF 行尾、以换行结尾、头部后有且仅有一个空行）下 `Inject` 会比 `Index` 多一行而字节数相同。system prompt 里的值是**会话内冻结**的（见[为什么索引要冻结](#为什么索引要冻结)）：`session_start` 之后写入的记忆会立刻出现在 `Index`，但要等 compaction 或下一个会话才出现在 `Inject`。
 - `Modules` 报三个模型驱动功能的激活状态：`on(<生效模型>)` / `off`。生效模型 = 该任务自己的 `model`，没有则用 `defaults.model`。`dream` 没有独立开关 —— 健康会话里它始终可用。
 - `Lock` 有三种：`free`、`held by <op> (pid N on <hostname>, started <ISO>)`、`unreadable — run /memory unlock`。`/memory unlock` 的确认框会显示同一行持有者信息。
-- `Sync` 有三种：`ready`（engine 已就绪）、`not initialized`（runtime 存在但准备还没完成 —— 跑一次 `/memory sync pull` 或 `push` 可重试）、`disabled`（没有 runtime）。这一行只在开启同步或发生降级时追加，所以默认安装仍然只打上面七行；同步错误作为 `- <error>` 行跟在它后面。详见[跨设备同步](#跨设备同步)。
+- `Sync` 有三种：`ready`（engine 已就绪）、`not initialized`（runtime 存在但准备还没完成 —— 跑一次 `/memory sync pull` 或 `push` 可重试）、`disabled`（没有 runtime）。这一行只在开启同步或发生降级时追加。同步默认启用，因此未配置 remote 时会追加 `Sync: disabled` 与对应的 `- <error>` 配置错误；显式关闭且没有同步诊断时仍只打上面七行。详见[跨设备同步](#跨设备同步)。
 - 必需模型缺失或解析不出时不初始化任何东西，`/memory` 报 `Memory: misconfigured` + `Dir: not initialized` + 每行一条 `- <error>`；同样的错误在 session_start 时以 error 通知出现。
 
 ### `/dream`

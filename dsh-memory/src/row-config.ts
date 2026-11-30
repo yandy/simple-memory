@@ -79,6 +79,7 @@ function sanitizeSubtree(
 	value: Record<string, unknown>,
 	expected: Record<string, unknown>,
 	warnings: string[],
+	preserveInvalidTypes = false,
 ): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const [sub, v] of Object.entries(value)) {
@@ -87,7 +88,11 @@ function sanitizeSubtree(
 			if (matchesType(v, expected[sub])) {
 				out[sub] = v;
 			} else {
-				warnings.push(`config key "${subPath}" must be ${typeof expected[sub]}, got ${typeName(v)} — ignored`);
+				const action = preserveInvalidTypes ? "preserved for sync validation" : "ignored";
+				warnings.push(`config key "${subPath}" must be ${typeof expected[sub]}, got ${typeName(v)} — ${action}`);
+				// sync 的默认值现在是 enabled=true：非法 enabled 若在这里丢弃会 fail-open。
+				// 保留原始值让 core 统一做 fail-closed 校验；其他子树仍沿用 warning + ignore。
+				if (preserveInvalidTypes) out[sub] = v;
 			}
 		} else if (sub === "model" && MODEL_BEARING_SUBTREES.includes(path)) {
 			if (typeof v === "string") out[sub] = v;
@@ -133,11 +138,21 @@ export function resolveRowConfig(row: unknown, platform?: NodeJS.Platform): Reso
 		}
 		const expected = defaultsRecord[key];
 		if (!matchesType(value, expected)) {
-			warnings.push(`config key "${key}" must be ${typeof expected}, got ${typeName(value)} — ignored`);
+			const preserve = key === "sync";
+			const action = preserve ? "preserved for sync validation" : "ignored";
+			warnings.push(`config key "${key}" must be ${typeof expected}, got ${typeName(value)} — ${action}`);
+			// 非对象 sync 也交给 core：null/字符串按关闭处理，而不是回退成默认启用。
+			if (preserve) overlay[key] = value;
 			continue;
 		}
 		if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-			overlay[key] = sanitizeSubtree(key, value as Record<string, unknown>, expected as Record<string, unknown>, warnings);
+			overlay[key] = sanitizeSubtree(
+				key,
+				value as Record<string, unknown>,
+				expected as Record<string, unknown>,
+				warnings,
+				key === "sync",
+			);
 		} else {
 			overlay[key] = value;
 		}

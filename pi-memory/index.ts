@@ -1227,7 +1227,8 @@ export default function (pi: ExtensionAPI) {
 				`Last dream: ${(await readDreamMeta(dir))?.lastDreamAt ?? "never"}`,
 				`Lock: ${await lockStatusLine(dir)}`,
 			];
-			// 默认未启用时保留既有 7 行状态；启用/降级后追加同步段，且不调用 engine.status/init。
+			// 显式关闭且无同步诊断时保留 7 行状态；默认启用后的配置/环境降级会追加同步段。
+			// 这里只展示既有状态，不调用 engine.status/init。
 			if (syncRuntime || syncError || syncNotice) {
 				summaryLines.push(`Sync: ${syncRuntime?.engine ? "ready" : syncRuntime ? "not initialized" : "disabled"}`);
 				// 预告与错误分区显示：预告不是故障，混在错误行里会让人以为同步坏了。
