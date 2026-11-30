@@ -11,8 +11,11 @@
  *    也不会去读 registry 上那个版本。
  * 3. **构建时**：`tsconfig.build.json` 不得再带这条 `paths` —— 产物必须经包 `exports` 解析到
  *    `memory-core/dist`，否则 `dist/` 可能是对着比已发布版本更新的源码编出来的。
+ * 4. **锁文件链接**：`pnpm-lock.yaml` 里适配层的 core 必须解析到 `link:../memory-core`。
+ *    core 版本号抬高后若没重新解析，冻结安装会继续用 registry 上那个旧版本 —— `test` job 被
+ *    alias 掩盖，`test-dist` 会安静地测已发布的 core，而不是本次改动编译出的 dist。
  *
- * 三条各自挡一种会静默通过的改法，所以都写成硬失败；错误文案里带上怎么改。
+ * 四条各自挡一种会静默通过的改法，所以都写成硬失败；错误文案里带上怎么改。
  *
  * 用法：pnpm run check:memory-core-deps
  */
@@ -70,6 +73,24 @@ const workspaces = workspaceDirs().filter((name) => name !== "memory-core");
 const problems = [];
 let checked = 0;
 
+/** 锁文件里某个 importer 段落（到下一个同级 key 或文件结束）。 */
+function lockImporter(text, name) {
+	const header = `\n  ${name}:\n`;
+	const start = text.indexOf(header);
+	if (start === -1) return null;
+	const rest = text.slice(start + header.length);
+	const end = rest.search(/\n  \S+:/);
+	return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** `pnpm-lock.yaml` 可选：仓库必须用它，所以缺文件同样算失败。 */
+let lockText = null;
+try {
+	lockText = readFileSync(join(repoRoot, "pnpm-lock.yaml"), "utf8");
+} catch {
+	problems.push("没有 pnpm-lock.yaml：无法校验适配层是否链接到仓内 memory-core。");
+}
+
 for (const workspace of workspaces) {
 	const dir = join(repoRoot, workspace);
 	if (!existsSync(dir)) continue;
@@ -98,6 +119,19 @@ for (const workspace of workspaces) {
 				`它在 dependencies 里已经够用（pnpm 会把 workspace 链接进 node_modules），重复声明只会` +
 				`制造第二份副本，让「dev 期解析到源码」与「运行时解析到 registry」漂移。`,
 		);
+	}
+
+	// 4. 冻结安装必须把 core 解析成 workspace 链接，而不是 registry 上碰巧同版本的副本。
+	if (lockText !== null) {
+		const block = lockImporter(lockText, workspace);
+		const linked = block !== null && new RegExp(`'?${CORE.replace("/", "\\/")}'?:[\\s\\S]*?version: link:../memory-core`).test(block);
+		if (!linked) {
+			problems.push(
+				`${label}: pnpm-lock.yaml 里 "${CORE}" 没有解析到 "link:../memory-core"。` +
+					`冻结安装会继续装 registry 上那个版本，test-dist 就会测已发布的 core（而不是本次构建的 dist）。` +
+					`跑一次 pnpm install --lockfile-only 让它重新链接。`,
+			);
+		}
 	}
 
 	// 2. 开发期：仓内源码。
@@ -148,5 +182,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-	`memory-core 依赖声明检查通过：${checked} 个适配层 workspace 都是「开发走仓内源码、运行时走 registry」。`,
+	`memory-core 依赖声明检查通过：${checked} 个适配层 workspace 都是「开发走仓内源码、构建走 dist、运行时走 registry」。`,
 );
