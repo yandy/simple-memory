@@ -54,7 +54,7 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 执行点：
 
 - `pnpm run check:memory-core-deps`（`test` job）—— 静态检查上面几条。
-- `pnpm run smoke:workspace`（`workspace-smoke` job）—— core 与适配层的仓内 tarball 在干净目录同时安装。
+- `pnpm run smoke:workspace`（`workspace-smoke` job）—— 仓内 tarball 装进干净目录，core 用 overrides 钉住，保证适配层解析到的就是它。
 - `pnpm run smoke:registry`（`registry-smoke` job，只在 main 跑）—— 适配层 tarball 装进干净目录、依赖只从
   registry 拉，断言解析到的 core 在目录内、版本满足范围、能真读写。未发布的适配层在找不到满足范围的
   core 时只打 notice 跳过；去掉 `private` 后同一条件变成失败。

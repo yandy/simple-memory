@@ -76,7 +76,7 @@ gh release create pi-memory-v<新版本号> --target "$COMMIT" \
 
 ## `workspace-smoke`（PR）与 `registry-smoke`（main）
 
-PR 的 `workspace-smoke` 把 core 与适配层各自的**仓内 tarball** 在干净目录同时安装，验证发布形态与实际解析；
+PR 的 `workspace-smoke` 把 core 与适配层各自的**仓内 tarball** 装进干净目录，并用 overrides 把 core 钉在仓内 tarball 上（否则适配层的 caret 范围会解析到 registry 上的版本），验证发布形态与实际解析；
 它会在输出里明确写「registry 路径未验证」，因此 core 尚未发布时也能把代码、打包和仓内依赖问题先测出来，
 不需要为了跑 CI 临时发版。
 

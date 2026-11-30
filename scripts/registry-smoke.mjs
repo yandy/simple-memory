@@ -139,15 +139,26 @@ for (const target of targets) {
 		);
 	}
 
-	writeFileSync(join(installDir, "package.json"), `${JSON.stringify({ name: "registry-smoke", private: true, type: "module" }, null, "\t")}\n`);
+	writeFileSync(
+		join(installDir, "package.json"),
+		`${JSON.stringify({ name: "registry-smoke", private: true, type: "module" }, null, "\t")}\n`,
+	);
+	if (corePacked) {
+		// workspace 模式必须把 core 钉在仓内 tarball 上：只把它作为另一个直接依赖装进来时，
+		// pnpm 仍会按适配层的 caret 范围去 registry 解析（workspace 版本高于 registry 时立刻暴露），
+		// 断言到的就是已发布版本，这条闸门会变成假绿。覆盖必须写在 pnpm-workspace.yaml：
+		// 本仓用的 pnpm 12 收敛到那里的统一配置，`package.json` 的 `pnpm.overrides` 不再生效。
+		writeFileSync(
+			join(installDir, "pnpm-workspace.yaml"),
+			`overrides:\n  '${CORE}': file:${tarballPath(corePacked, packDir)}\n`,
+		);
+	}
 	// --legacy-peer-deps：宿主包由宿主提供，冒烟只需要 memory-core 这条运行时依赖（装上
 	// @earendil-works/* 会拉进几百 MB，且与本次验证无关）。
-	// 干净目录里只装两个 tarball：宿主的 peer 包不装（那会拉进几百 MB，且与本次验证无关），
+	// 干净目录里只装适配层 tarball：core 由上面的 override 指向仓内 tarball；宿主的 peer 包不装，
 	// 所以显式关掉 peer 自动安装与 peer 严格性；minimum-release-age 归零 —— 本脚本常在刚发完
 	// core 之后跑，那时新版本会被默认的 1 天门槛拦住。
-	const installPackages = corePacked
-		? [tarballPath(corePacked, packDir), tarballPath(packed, packDir)]
-		: [tarballPath(packed, packDir)];
+	const installPackages = [tarballPath(packed, packDir)];
 	run(
 		"pnpm",
 		[

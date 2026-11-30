@@ -92,7 +92,7 @@ blob 并算 sha256（`ls-tree` 给的是 sha1，不同源），`read()` 复用�
 | job | 解析到 |
 |-----|--------|
 | `test-dist` | `memory-core/dist`（`MEMORY_CORE_FROM_DIST=1` 关掉 alias） |
-| `workspace-smoke` | 仓内 tarball：core 与适配层一起装进干净目录 |
+| `workspace-smoke` | 仓内 tarball：core 用 overrides 钉住，与适配层一起装进干净目录 |
 | `registry-smoke` | registry 上的 core（只在 main 跑；用户装包走的就是这条） |
 
 静态闸门 `pnpm run check:memory-core-deps` 与完整约定见 [dependencies.md](./dependencies.md)。
@@ -112,7 +112,7 @@ tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。执�
 |-----|----------|
 | `test` | 逻辑（ubuntu + windows），含 `check:license` / `check:host-deps` / `check:memory-core-deps` / `typecheck` / `lint` / `test` |
 | `test-dist` | 发布形态的解析路径（见上节） |
-| `workspace-smoke` | core 与适配层的仓内 tarball 在干净目录安装后能跑（PR 阶段；不冒充 registry） |
+| `workspace-smoke` | 仓内 tarball 在干净目录装好后能跑，core 由 overrides 钉住（PR 阶段；不冒充 registry） |
 | `registry-smoke` | 适配层 tarball 从 registry 装上 memory-core 后能跑（只在 main 上跑，见上节） |
 | `pack-smoke` | tarball 里带齐 `dist/`、types、`LICENSE` 与 `pi-memory` 的 TS 入口；干净目录装包后能跑 |
 
