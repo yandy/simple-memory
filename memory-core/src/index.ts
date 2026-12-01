@@ -93,11 +93,13 @@ export {
 } from "./config.js";
 export type {
 	AutoSurfacingConfig,
+	DeepDreamConfig,
 	DefaultsConfig,
 	EffortLevel,
 	ExtractMemoriesConfig,
 	MemoryConfig,
 	ModelTask,
+	OrchestratedModelTask,
 	SessionPersistenceConfig,
 	SyncConfig,
 	ThinkLevel,
@@ -157,6 +159,11 @@ export type {
 	IncompleteOutcome,
 	OrchestrationPorts,
 } from "./orchestration/ports.js";
+
+// 跨项目 deep-dream：只公开运行入口与上下文/结果类型；语料、prompt、解析与报告原语保持内部实现。
+export { runDeepDream } from "./deep-dream/run.js";
+export type { DeepDreamContext, DeepDreamResult } from "./deep-dream/run.js";
+
 export { memoryToolSchema } from "./tool/schema.js";
 export type { MemoryToolField, MemoryToolJsonSchema } from "./tool/schema.js";
 export {

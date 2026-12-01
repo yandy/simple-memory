@@ -56,6 +56,26 @@ export interface ExtractMemoriesConfig {
 }
 
 /**
+ * 手动触发的 deep-dream 任务：读**全部**项目记忆做跨项目共性提炼，独立于单 store、单轮的
+ * `runTask`。
+ *
+ * 刻意**不收** `enabled`：它不是启动任务集合里的成员（默认启动必需模型集合不变），「开」这件事
+ * 就是用户显式触发那一次运行本身。`model` 回退 `defaults.model`，缺失时只在显式运行时报告可操作
+ * 错误，不影响记忆层其余部分。
+ */
+export interface DeepDreamConfig {
+	model?: string;
+	thinkLevel: EffortLevel;
+	/**
+	 * 发送给模型的完整序列化语料字节预算（UTF-8）。超限时在调用模型**之前**失败，**不**截断。
+	 * 它不声称精确对齐某个 tokenizer 的 token 数：用户要按所用模型上下文留出 prompt 与输出余量。
+	 */
+	maxCorpusBytes: number;
+	/** 落盘子会话（回退 `defaults`）。只在带会话落盘能力的宿主上生效，其余宿主忽略此字段。 */
+	sessionPersistence?: SessionPersistenceConfig;
+}
+
+/**
  * 跨设备同步的配置子树。
  *
  * 这里**只**收两个宿主共有的语义（core 的配置契约不收单宿主策略键，同 `dream` 的触发策略归宿主）：
@@ -133,6 +153,11 @@ export interface MemoryConfig {
 		thinkLevel: EffortLevel;
 		sessionPersistence?: SessionPersistenceConfig;
 	};
+	/**
+	 * 手动 deep-dream 任务。**不是**启动必需项：默认启动校验（省略 `tasks`）绝不碰它，
+	 * 命令按需校验模型。
+	 */
+	deepDream: DeepDreamConfig;
 	sessionSearch: { maxSessions: number; maxMatches: number };
 	autoSurfacing: AutoSurfacingConfig & {
 		sessionPersistence?: SessionPersistenceConfig;
@@ -160,6 +185,8 @@ export const DEFAULT_CONFIG: MemoryConfig = {
 	memIndexInjectMaxBytes: 16384,
 	lock: { timeoutMs: 5000, snapshotKeep: 5 },
 	dream: { thinkLevel: "high" },
+	// 手动任务：模型同样没有默认值（回退 defaults.model），预算按完整序列化语料的 UTF-8 字节计。
+	deepDream: { thinkLevel: "high", maxCorpusBytes: 240000 },
 	sessionSearch: { maxSessions: 10, maxMatches: 5 },
 	autoSurfacing: {
 		enabled: true,
@@ -192,8 +219,23 @@ export const DEFAULT_CONFIG: MemoryConfig = {
 	},
 };
 
-/** 需要显式模型的子任务。顺序固定：dream → extractMemories → autoSurfacing（校验信息按此顺序输出）。 */
-export type ModelTask = "dream" | "extractMemories" | "autoSurfacing";
+/**
+ * 需要显式模型的子任务。顺序固定：dream → deepDream → extractMemories → autoSurfacing
+ * （校验信息按此顺序输出）。
+ *
+ * `deepDream` 是**手动任务**：只有调用方**显式**列举它时才参与校验（`requiredModels(cfg,
+ * ["deepDream"])`），省略 `tasks` 的默认路径与既有三任务完全一致 —— 一条手动功能的模型配置
+ * 不该把健康会话的启动变成失败。
+ */
+export type ModelTask = "dream" | "deepDream" | "extractMemories" | "autoSurfacing";
+
+/**
+ * 单 store、单轮回复编排能实现的任务：`TASKS` 注册表与 `MemoryTask.id` 只收这些。
+ *
+ * 排除 deep-dream 是刻意的：它跨项目、两轮、不写当前 store，硬塞进这张注册表会让「注册表即全部
+ * 任务」这句话变成假的。
+ */
+export type OrchestratedModelTask = Exclude<ModelTask, "deepDream">;
 
 /** 某任务的模型值：per-task 优先，其次共享的 defaults.model。宿主的状态命令也用它。 */
 export function taskModel(cfg: MemoryConfig, task: ModelTask): string | undefined {
@@ -202,13 +244,19 @@ export function taskModel(cfg: MemoryConfig, task: ModelTask): string | undefine
 	return cfg[task]?.model ?? cfg.defaults?.model;
 }
 
+/** 校验顺序：dream → deepDream → extractMemories → autoSurfacing。 */
+const MODEL_TASK_ORDER: readonly ModelTask[] = ["dream", "deepDream", "extractMemories", "autoSurfacing"];
+
 /**
  * 会执行的任务及其模型值。
  *
  * `tasks`：适配层声明自己实现了哪些任务（如 dsh 本轮不实现 dream，就传 `["autoSurfacing"]`）。
  * 省略 = 既有行为不变（dream 恒在执行集合内，另两个按 `enabled`）；给定则**只**考虑这些任务，
  * dream 不再被强制加入，另两个仍按 `enabled` 过滤。顺序与调用方列举顺序无关，恒为
- * dream → extractMemories → autoSurfacing。
+ * dream → deepDream → extractMemories → autoSurfacing。
+ *
+ * `deepDream` 是**手动任务**，也是唯一没有 `enabled` 的一项：它只在 `tasks` **显式**包含它时
+ * 进入集合（`["deepDream"]` 即按需校验），省略 `tasks` 时永不加入。
  *
  * 缺省路径上**不是**逐字不变，唯一的例外（实现期已裁定）：`deepMerge` 会把用户写的
  * `"extractMemories": null` / `"autoSurfacing": null` 原样带进来，旧实现直接读 `.enabled` 会抛
@@ -220,9 +268,14 @@ export function requiredModels(
 	cfg: MemoryConfig,
 	tasks?: readonly ModelTask[],
 ): Array<{ task: ModelTask; value: string | undefined }> {
-	const order: readonly ModelTask[] = ["dream", "extractMemories", "autoSurfacing"];
 	const out: Array<{ task: ModelTask; value: string | undefined }> = [];
-	for (const task of order) {
+	for (const task of MODEL_TASK_ORDER) {
+		if (task === "deepDream") {
+			// 手动任务：没有 `enabled`，只有调用方显式列举时才是必需模型。省略 `tasks` 保持旧的
+			// 三任务行为，健康会话不会因为没配这条手动功能的模型而启动失败。
+			if (tasks?.includes(task)) out.push({ task, value: taskModel(cfg, task) });
+			continue;
+		}
 		if (tasks !== undefined && !tasks.includes(task)) continue;
 		// dream 没有包级开关：进了候选即在执行集合内（省略 `tasks` 时它恒是候选）。另两个看 `enabled`。
 		// 这里用 `?.`，与 `taskModel` 同理：`deepMerge` 会把用户写的 `"extractMemories": null` 原样带进来。

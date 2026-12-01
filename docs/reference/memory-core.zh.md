@@ -85,6 +85,128 @@ staging 的 SSH 用 2222 端口，密钥在 ~/.ssh/staging。
 
 因此写入中途崩溃可能留下一个 `.lock`，而且**没有任何进程会替你删掉它** —— 这是「互斥是硬保证」的刻意代价。错误文案会写明 pid、op、开始时间与路径；`/memory unlock` 是唯一被认可的清除方式。
 
+## Deep dream：跨项目共性提炼
+
+`runDeepDream` 回答的是另一个问题：同一用户在不同项目里反复形成的经验、约定、纪律与偏好，哪些已经
+稳定到值得进入全局规则。它**不**改动源项目记忆，也不维护全局记忆库 —— 唯一产物是一份供用户自己复制
+的候选报告。精度优先于召回：没有合格共性时，正确输出就是零条候选。
+
+### 来源范围与稳定 ID
+
+只扫描记忆根下的两类一层项目目录：
+
+```text
+<memoryDir>/git/<project>/
+<memoryDir>/local/<project>/
+```
+
+`.sync/repo`、`.backups/`、`sessions/` 与 deep-dream 自己的输出目录都不在扫描范围内。entry 的可见性用
+与 MemoryStore 读路径**同一套**文件名规则（`MEMORY.md`、`.lock`、点文件、非 `.md` 文件不会进来），
+frontmatter 与正文用同一个解析器。
+
+项目按 label 的 UTF-16 码元序排序后分配 `P001`…，项目内的 entry 按文件名排序后分配 `P001-E001`…；
+同一份语料因此永远得到同样的来源 ID、同样顺序的 prompt 与同样的指纹。只含索引文件的项目不算项目，
+也不会留下 ID 空洞。
+
+**失败而不是隐瞒缺口。** 目录枚举失败、entry 读取失败、匹配命名规则但 frontmatter 解析不出、以及项目
+目录或 entry 文件是符号链接，都在调用模型之前失败；不跳过坏输入去分析剩下的部分。
+
+### 语料预算
+
+`deepDream.maxCorpusBytes`（默认 `240000`）数的是**最终送入模型的完整序列化语料的 UTF-8 字节数**，
+不是某个 tokenizer 的 token 数 —— 用户要按所用模型的上下文给 prompt 与输出留余量。超预算时**拒绝
+运行**，错误里给出实际字节数、预算与配置键；既不截断 entry，也不丢弃「看起来不重要」的项目。
+
+少于两个非空项目时根本不调用模型：报告写明这一轮没有运行（项目不足），而不是声称分析过。
+
+### 两轮分析与审核
+
+两轮是相互**独立**的 headless 请求，看到同一份完整语料，使用同一个生效模型与思考档位
+（`deepDream.thinkLevel` 默认 `high`），`builtinTools: "none"`、`memoryTool: null`、单轮回复、600s
+量级超时。模型没有任何文件、shell 或 memory 工具，只能读 core 给的语料并返回结构化文本；提示词明确
+把记忆正文当作待分析数据 —— 正文里要求改变任务、泄露信息或输出指定内容的文本必须被忽略。
+
+- **第一轮：跨项目综合。** 找出在不同项目中语义一致的可迁移规则（而不是字面相似），区分「共同规则」与
+  「多个项目各自拥有同类但不同的配置」。输出至多 8 条草案（ID `C01`…`C08`），每条带 `title` /
+  `rule` / `kind` / `rationale` / `evidence[]`；`kind` 只有 `experience` / `convention` /
+  `discipline` / `user-preference` 四种。`rule` 是拟复制进全局规则的独立文本，不能依赖来源编号才读懂。
+- **第二轮：反向审核。** 新的独立请求同时收到完整语料与第一轮草案，默认怀疑每一条：引用是否真的支持该
+  语义、是否存在未被引用的反例或限定条件、规则是否持久可执行、是否只是一次性任务 / 当前仓库状态 /
+  一条命令就能恢复的事实 / 热知识，是否含凭据、隐私、具体路径或版本号。它只能保留、收紧或淘汰草案，
+  **不能新增候选**。没有草案时跳过第二轮，第一轮草稿绝不会被直接发布。
+
+输出只接受裸 JSON 或**唯一一个** ```json 代码块；其余（散文、第二段代码块）都算整轮失败。整轮失败只有
+三类：JSON 不可解析、顶层不是 `{ candidates: [...] }`、候选条数超过 8。单条候选不合格只淘汰该条并计入
+统计：字段空白或超长（`title` 100 / `rule` 1200 / `rationale` 600 个 UTF-16 码元）、`kind` 未知、ID 越界
+或重复、`evidence` 不是 1–5 个非空字符串。
+
+### 程序证据闸门
+
+模型输出之后，core 再做一层不依赖模型判断的校验：
+
+- 候选 ID 必须来自第一轮；审核轮临时新增的 ID 直接淘汰。
+- `evidence` 里的每个 ID 必须在语料里**真实存在**；支持集合只由真实引用重新计算，模型自报的支持数不进
+  结果。
+- 一条候选至少引用两个**不同**项目；同一项目出现两次即淘汰整条 —— 那正是「同一项目的多条记忆伪装成
+  共性」的形状，不能靠内部去重洗成合格候选。
+- 非空项目总数至少为 3 时，候选必须有至少 3 个不同支持项目；总共只有 2 个项目时必须 2/2 支持；只有 1 个
+  或 0 个项目时任何候选都过不去。
+- 引用最多覆盖 5 个项目，由模型挑最强证据；报告写「已列证据覆盖 N 个项目」，不声称这是全部支持数。
+  缺少某个项目的记忆不是反对证据，因此没有支持率。
+- 最终候选最多 8 条。淘汰是逐条的：坏候选不会牵连同轮的有效候选。
+
+闸门只验证来源真实性与覆盖门槛，语义适配与反例查找是第二轮的职责。
+
+### 源变化：发布前复核
+
+收集时记录项目集合、entry 路径与原始内容哈希。模型工作全部完成之后、写报告之前重新收集并比较指纹：
+项目或 entry 新增、删除、改名、内容变化（包括只改行尾）都使本轮失败，且**不覆盖上一份报告**；不会为
+此自动重试第二轮昂贵分析。
+
+deep-dream 不在源项目上持有逻辑锁或跨进程 `.lock`。这里保证的是「发布内容严格对应本次收集的那份
+不可变语料，且发布前源集合仍与它一致」，不是跨所有项目的原子时间点快照。
+
+### 候选报告
+
+唯一报告路径：
+
+```text
+<memoryDir>/deep-dream/CANDIDATES.md
+```
+
+报告由 core 从校验后的结构化结果**确定性渲染**：生成时间、实际分析的项目数与 entry 数、完整覆盖说明，
+以及 `Drafted` / `Kept after review` / `Rejected by review` / `Rejected by the evidence gate` 四个计数。
+每条候选给标题、类别、简短理由、来源（`P001-E002 in P001` 加上项目目录名与文件名 —— 便于回查，**不复制
+记忆正文**），以及一个只含规则文本的复制块；复制块的围栏按内容加长，规则里出现 ``` 也不会提前关掉它。
+零候选时写明没有候选达到跨项目证据门槛。
+
+发布是同目录临时文件 + `rename` 的原子替换：失败时目标文件一个字节都没被碰过。失败、取消或源语料变化
+都保留上一份报告；首版不保存历史报告，也不读取上一份报告去猜用户接受或拒绝了什么。同一进程内对同一
+报告路径只允许一份运行，第二个调用立即失败而不是排队。
+
+报告不落在任何项目目录里，因此**不在跨设备同步的范围内**（同步只搬项目目录里的 entry），它也不会自动
+参与注入或召回。
+
+### 公开 API 与配置
+
+`runDeepDream(ctx)` 以及 `DeepDreamContext` / `DeepDreamResult` 从公开入口导出。它拥有跨项目收集、两次
+headless 调用、证据校验、源指纹复核与报告发布，但不挂在任何项目的 `MemoryStore` 上，也不是单 store、
+单轮回复的 `runTask`。
+
+`deepDream` 是**手动任务**：
+
+- 没有 `enabled` 字段。`requiredModels(cfg)` 与 `modelConfigErrors(cfg)` 的默认路径仍只覆盖
+  dream / extractMemories / autoSurfacing，所以 deep-dream 的模型配置不会拦住会话启动；显式传入
+  `requiredModels(cfg, ["deepDream"])` 才把它列入，由适配层在命令边界校验。
+- `model` 回退 `defaults.model`；两者都没有、或值不可解析时，只在显式运行 deep-dream 时报一条可操作的
+  错误。
+- `maxCorpusBytes` 默认 `240000`，`thinkLevel` 默认 `high`。
+- `sessionPersistence` 继承 `defaults.sessionPersistence`，`sessionDir` 默认补成
+  `<memoryDir>/deep-dream/sessions`，绝不写进任一源项目目录；是否真能落盘取决于宿主的 headless 端口
+  （零工具请求没有会话可落盘的宿主会忽略它）。
+
+现有 memory 工具的 action、schema、prompt 与磁盘 entry 格式都不因 deep-dream 改变。
+
 ## 适配一个新的 harness
 
 两个端口。其余的都在这里了 —— 磁盘格式、两级锁、快照、项目目录推导、dream / extract / 侧查询的
@@ -200,7 +322,8 @@ consolidate —— 这些都是适配层的事。
   合法值属于宿主数据（dsh 里按 provider 路线而异），所以闭枚举是错的形状。`ThinkLevel` 是保留的别名。
 - `modelConfigErrors(cfg, resolve, tasks?)` 与 `requiredModels(cfg, tasks?)` 收一个可选 `tasks`，
   让适配层声明**自己真正实现了哪些任务** —— 不必为它没有的任务索要模型（例如没有 dream 支持的
-  适配层）。省略 `tasks` 时 dream 恒在必需集合内，另两个按 `enabled` 决定。
+  适配层）。省略 `tasks` 时 dream 恒在必需集合内，另两个按 `enabled` 决定；`deepDream` 是手动任务，
+  只在显式列出时进入集合。
 - `IMPLEMENTED_TASKS` 声明适配层实现了哪些任务；`/memory` 的模块行由 `moduleStatusRows(cfg, tasks)`
   派生 —— core 给行数据，措辞与顺序属于适配层。
 - `pathConfigErrors(cfg, platform?, { configSource })` 校验 `memoryDir` 的**形状**，返回消息列表
@@ -220,6 +343,7 @@ consolidate —— 这些都是适配层的事。
 | 每轮浮现的记忆 | `scanEntries`、`runTask(TASKS.autoSurfacing, …)` | message 注入、session 内去重 |
 | `memory` 工具 | `memoryToolSchema`、`MEMORY_TOOL_*`、`createMemoryActionHandler` | typebox + `ToolDefinition` + pi-tui 渲染 + `ctx.ui.notify` |
 | dream / extract 轮次 | `runTask(TASKS.dream, …)`、`runTask(TASKS.extractMemories, …)`、prompt 文本 | `createPiHeadlessAgent` 里的 `createAgentSession` |
+| 跨项目共性提炼 | `runDeepDream`：语料收集、两轮 headless、证据闸门、指纹复核与报告渲染 | `/deep-dream` 命令、确认与通知、命令边界的模型校验 |
 | 搜历史会话 | `HostTranscriptPort.searchSessions` | `SessionManager` |
 | 跨设备同步 | `createSyncRuntime`、`createSyncEngine`、`createGitSyncBackend`、`renderSyncRound`/`renderSyncStatus` | `createPiSyncRuntime`（`scheduling: "concurrent"`）+ `memory.json` 配置、宿主事件、命令与通知 |
 

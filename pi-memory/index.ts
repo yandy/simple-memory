@@ -10,6 +10,7 @@ import type {
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	buildIndexSection,
+	type DeepDreamResult,
 	indexCapacity,
 	indexInjectionCapacity,
 	LOCK_FILE,
@@ -20,11 +21,13 @@ import {
 	projectIdentity,
 	readLockStatus,
 	resolveMemoryDir,
+	runDeepDream,
 	runTask,
 	type SyncRoundResult,
 	scanEntries,
 	syncLockPath,
 	syncRootPath,
+	taskModel,
 	TASKS,
 	withFsRetry,
 	xdgMemoryRoot,
@@ -90,6 +93,95 @@ function clearDreamStatus(ui: ExtensionUIContext | undefined): void {
 /** rejected 的值不一定是 Error（pi 的模型层可能抛字符串 / 对象）。 */
 function dreamFailureMessage(e: unknown): string {
 	return `Dream failed: ${e instanceof Error ? e.message : String(e)}`;
+}
+
+// ── 跨项目 deep-dream（手动任务）─────────────────────────────────────────────
+
+/** 状态行 key：与 `dream` 分开，两条后台任务可以同时在跑。 */
+const DEEP_DREAM_STATUS = "deep-dream";
+
+/**
+ * deep-dream 全程只用这两个安全包装读写 UI。
+ *
+ * 与 `notifyDream` / `clearDreamStatus` 同一理由（`ctx.ui` 在 session dispose 后直接抛错），
+ * 但 deep-dream 要跑两轮 600s 的 headless，并且可能在确认框之后的任何时刻被换会话收掉，
+ * 所以连“读 UI”这一步也必须允许 ui 为 `undefined`（无 UI / 已失效）。
+ */
+function notifySafe(ui: ExtensionUIContext | undefined, message: string, level: "info" | "error"): void {
+	try {
+		ui?.notify(message, level);
+	} catch {
+		/* UI 已失效：宿主不再收这条通知 */
+	}
+}
+
+function setStatusSafe(ui: ExtensionUIContext | undefined, key: string, text: string | undefined): void {
+	try {
+		ui?.setStatus(key, text);
+	} catch {
+		/* UI 已失效 */
+	}
+}
+
+/**
+ * 确认框：任何异常（已 dispose 的 ctx / 无 UI 的后台执行）都等于「用户没有同意」。
+ * 返回非 `true` 的值同样按「没有同意」处理（不回退成乐观值）。
+ *
+ * 传了 `signal` 时，等待与取消**竞争**：宿主 dispose 之后 `ui.confirm()` 可能永远不 settle，
+ * 只等它就会把命令处理器连同它捕获的整代运行时（store / cwd / 模型）无限期留在内存里。
+ * 取消按「没有同意」返回；`confirm` 的结局（即使晚到）也始终有人接住，不会变成未处理 rejection；
+ * 监听器在 `finally` 摘掉 —— signal 只活到本次命令结束，不该攒下过期的确认等待。
+ */
+async function confirmSafe(
+	ui: ExtensionUIContext | undefined,
+	title: string,
+	message: string,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	if (!ui) return false;
+	if (signal?.aborted) return false;
+	try {
+		if (!signal) return (await ui.confirm(title, message)) === true;
+		// 执行器是同步跑的：监听器在第一个 await 之前就挂好，之后不存在「取消已经发生却没人接」的窗口。
+		let onAbort: (() => void) | undefined;
+		try {
+			return await new Promise<boolean>((resolve) => {
+				onAbort = () => resolve(false);
+				signal.addEventListener("abort", onAbort, { once: true });
+				void ui.confirm(title, message).then(
+					(value) => resolve(value === true),
+					() => resolve(false),
+				);
+			});
+		} finally {
+			if (onAbort) signal.removeEventListener("abort", onAbort);
+		}
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * 成功与零候选共用的通知文案：候选数、实际覆盖范围和报告路径。
+ * 零候选是**正常结果**（没有合格共性时正确输出就是零条），所以措辞不说「失败」。
+ */
+function deepDreamSummary(result: DeepDreamResult): string {
+	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
+	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	const scope = `${projects}, ${entries}`;
+	if (result.projectCount < 2) {
+		return `Deep dream: did not run; found ${scope}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${result.reportPath}`;
+	}
+	if (result.candidateCount === 0) {
+		return `Deep dream: no candidates cleared the cross-project evidence bar; analyzed ${scope}. Report: ${result.reportPath}`;
+	}
+	const noun = result.candidateCount === 1 ? "candidate" : "candidates";
+	return `Deep dream: ${result.candidateCount} ${noun} from ${scope}. Report: ${result.reportPath}`;
+}
+
+/** 与 `dreamFailureMessage` 同理：rejected 的值不一定是 Error。 */
+function deepDreamFailureMessage(e: unknown): string {
+	return `Deep dream failed: ${e instanceof Error ? e.message : String(e)}`;
 }
 
 /**
@@ -347,6 +439,27 @@ export default function (pi: ExtensionAPI) {
 	 * `lock.timeoutMs`（spec §10）—— 进程在写入中途被杀会留下永远没人释放的 `.lock`。
 	 */
 	const inFlight = new Set<Promise<unknown>>();
+	/**
+	 * 当前在飞的 deep-dream。同一时刻只允许一份：两轮全量正文分析既昂贵，也只会互相覆盖
+	 * `<memoryDir>/deep-dream/CANDIDATES.md`。controller 同时是「重复调用」闸门与取消入口。
+	 */
+	let deepDreamController: AbortController | null = null;
+
+	/**
+	 * 取消在途 deep-dream（幂等）。换代（`resetSessionState`）与 `session_shutdown` 共用：
+	 * 它的模型会话、cwd 与 UI 都属于上一代，而两轮 headless 要跑很久，收摊不能等它自然结束。
+	 */
+	function abortDeepDream(): void {
+		const controller = deepDreamController;
+		if (controller === null) return;
+		// 先释放闸门再 abort：取消监听器里若重入命令，看到的是「没有在飞的运行」。
+		deepDreamController = null;
+		try {
+			controller.abort();
+		} catch {
+			/* 取消监听器抛错不得影响 session 收摊 */
+		}
+	}
 
 	/** 每次 session_start 先收掉旧 runtime；init 阶段 engine 仍为空，也必须 abort。 */
 	function disposeSyncRuntime(target: PiSyncRuntime | null = syncRuntime): void {
@@ -363,10 +476,12 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/**
-	 * 清空本 session 的运行时状态。两条早退路径（配置错误 / 初始化失败）共用：
-	 * 残留上一 session 的 store 会让后续写入落到别的项目目录（Plan C ledger R51）。
+	 * 清空本 session 的运行时状态。三条路径共用（新会话开头的复位 / 配置错误 / 初始化失败）：
+	 * 残留上一 session 的 store 会让后续写入落到别的项目目录（Plan C ledger R51）；
+	 * 在途的 deep-dream 也必须取消 —— 它的端口、cwd 与 UI 都属于上一代。
 	 */
 	function resetSessionState(): void {
+		abortDeepDream();
 		disposeSyncRuntime();
 		memoryDir = null;
 		store = null;
@@ -865,6 +980,8 @@ export default function (pi: ExtensionAPI) {
 
 	// spec §10：所有 reason 共用同一条退出兜底；不按 quit/new/resume/fork/reload 分支。
 	pi.on("session_shutdown", async (_event, ctx) => {
+		// 先取消在途 deep-dream（两轮 600s，不能等）：它 settle 后会进 inFlight 账本的下方等待。
+		abortDeepDream();
 		// 同步段快照：后续 await 之后绝不回读可能已 dispose 的 ExtensionContext。
 		const runtime = syncRuntime;
 		const engine = runtime?.engine ?? null;
@@ -1293,6 +1410,103 @@ export default function (pi: ExtensionAPI) {
 					(e: unknown) => notifyDream(ui, dreamFailureMessage(e), "error"),
 				)
 				.finally(() => clearDreamStatus(ui));
+		},
+	});
+
+	/**
+	 * `/deep-dream`：跨项目共性提炼（手动任务）。
+	 *
+	 * 与 `/dream` 的三处不同：
+	 * 1. 只在**命令边界**校验 `deepDream` 模型 —— 它不在启动必需集合里，坏配置不得影响会话启动；
+	 * 2. 它是长时任务（两轮 headless，每轮 600s）且跨项目读全量正文：全程只用一个 AbortController，
+	 *    同进程重复调用直接拒绝，换代 / 退出时取消，signal 一直传到 core 的每一轮请求；
+	 * 3. 源记忆只读，唯一产物是 `<memoryDir>/deep-dream/CANDIDATES.md`（路径由完成通知给用户）。
+	 */
+	pi.registerCommand("deep-dream", {
+		description: "Analyze memories across all local projects into a candidate report",
+		handler: async (_args, ctx) => {
+			// 同步段快照：确认框之后的 await 期间会话可能被 /new、切换、fork、reload 销毁，
+			// 而 `ctx` 是代理（`hasUI` / `ui` 的 getter 会 assertActive）。
+			let ui: ExtensionUIContext | undefined;
+			try {
+				ui = ctx.hasUI ? ctx.ui : undefined;
+			} catch {
+				ui = undefined;
+			}
+			const modelRegistry = ctx.modelRegistry;
+			const activeConfig = config;
+			if (activeConfig === null || memoryDir === null) {
+				// 配置错误会话里 `config` 也可能非 null（早退路径），所以错误态优先报真实原因：
+				// `/memory` 是重读错误态的入口，而这条命令至少要说清楚“为什么不能跑”。
+				notifySafe(
+					ui,
+					configError
+						? `Memory not initialized — ${configError.split("\n")[0]}; run /memory for details`
+						: "Memory not initialized.",
+					"info",
+				);
+				return;
+			}
+			// 重复调用闸门必须在**任何 await 之前**占位：否则两个并发调用会都拿到“空闲”，
+			// 各自弹一次确认框、各跑两轮全量分析。
+			if (deepDreamController !== null) {
+				notifySafe(ui, "Deep dream is already running.", "info");
+				return;
+			}
+			// 手动任务的模型按需校验（tasks 只列举 deepDream）：启动集合不变，默认路径的
+			// `modelConfigErrors(cfg, resolve)` 仍然只管三个自动任务。
+			const modelErrors = modelConfigErrors(
+				activeConfig,
+				// JSON 不保证静态类型：非字符串与纯空白都走同一条带来源的配置错误，绝不进 resolver。
+				(value) =>
+					typeof value === "string" && value.trim().length > 0 && resolveModel(value, modelRegistry) !== undefined,
+				["deepDream"],
+				{ configSource: PI_CONFIG_SOURCE },
+			);
+			if (modelErrors.length > 0) {
+				// core 只在 missing-model 那条里点配置文件；unresolvable 那条只说“不可解析”。删掉 / 改名
+				// 一个模型后用户拿到的就是后者，所以**整段错误**都自带来源（core 保持中立，不改）。
+				notifySafe(
+					ui,
+					`Deep dream unavailable — check ${PI_CONFIG_SOURCE}:\n${modelErrors.map((error) => `- ${error}`).join("\n")}`,
+					"error",
+				);
+				return;
+			}
+			// 校验已排除 `undefined`；`??` 只是给类型收窄的兜底，实际不会取到。
+			const model = taskModel(activeConfig, "deepDream") ?? "no model";
+			const root = resolve(activeConfig.memoryDir);
+			const controller = new AbortController();
+			deepDreamController = controller;
+			// 确认框是唯一的隐私披露点（完整正文会发给分析模型）。拒绝、抛错、会话已在确认
+			// 期间被收掉，三种情况都不启动。
+			const confirmed = await confirmSafe(
+				ui,
+				"Deep dream",
+				`Analyze all project memories under ${root} with ${model}; full entry contents are sent to that model; source memories remain read-only`,
+				// 等待与取消竞争：宿主 dispose 后确认框可能永不 settle，gate / 闭包不能跟着一起悬住。
+				controller.signal,
+			);
+			if (!confirmed || controller.signal.aborted || deepDreamController !== controller) {
+				if (deepDreamController === controller) deepDreamController = null;
+				return;
+			}
+			// 两轮 headless 的端口现在就造：`ctx.modelRegistry` 拿不到晚于命令边界。
+			const headless = headlessFor(modelRegistry);
+			setStatusSafe(ui, DEEP_DREAM_STATUS, "Analyzing project memories...");
+			const deepRun = runDeepDream({ cfg: activeConfig, ports: { headless }, signal: controller.signal });
+			track(deepRun);
+			// 两参 `.then`：成功与失败分支都不再读 ctx，且通知自己抛错不会进另一分支。
+			void deepRun
+				.then(
+					(result) => notifySafe(ui, deepDreamSummary(result), "info"),
+					(e: unknown) => notifySafe(ui, deepDreamFailureMessage(e), "error"),
+				)
+				.finally(() => {
+					setStatusSafe(ui, DEEP_DREAM_STATUS, undefined);
+					// 只有自己仍是当前那一份时才释放闸门（理论上不会有人在飞时替换它）。
+					if (deepDreamController === controller) deepDreamController = null;
+				});
 		},
 	});
 }

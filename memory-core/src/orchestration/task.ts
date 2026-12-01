@@ -1,6 +1,11 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { requiredModel, type MemoryConfig, type ModelTask, type SessionPersistenceConfig } from "../config.js";
+import {
+	type MemoryConfig,
+	type OrchestratedModelTask,
+	requiredModel,
+	type SessionPersistenceConfig,
+} from "../config.js";
 import { BACKUP_DIR, type MemoryStore } from "../store/memory-store.js";
 import { createSnapshot } from "../store/snapshot.js";
 import { isReservedWindowsName } from "../store/windows-names.js";
@@ -60,7 +65,8 @@ export type MemoryToolOnWrite = (info: { action: MemoryAction; name?: string }) 
 export type Incomplete = { status: "no-input" } | { status: "lock-busy" } | IncompleteOutcome;
 
 export interface MemoryTask<I, R> {
-	readonly id: ModelTask;
+	/** 只收单 store、单轮的任务：deep-dream 跨项目两轮，不属于这张注册表。 */
+	readonly id: OrchestratedModelTask;
 	readonly plan: TaskPlan;
 	/** `null` = core 自己判定这一轮不跑（候选为空、消息为空）。预算值自己从 `cfg` 读。 */
 	buildPrompt(cfg: MemoryConfig, deps: TaskDeps, input: I): string | null;
@@ -110,7 +116,7 @@ export function buildRequest(
 }
 
 /** 会话持久化的继承规则：per-task ?? `defaults`。config 消费点收在 core，适配层不再各写一份。 */
-function resolveSessionPersistence(cfg: MemoryConfig, task: ModelTask) {
+function resolveSessionPersistence(cfg: MemoryConfig, task: OrchestratedModelTask) {
 	return cfg[task]?.sessionPersistence ?? cfg.defaults?.sessionPersistence;
 }
 

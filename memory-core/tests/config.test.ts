@@ -12,6 +12,7 @@ import {
 	type MemoryConfig,
 	type ThinkLevel,
 } from "../src/config.js";
+import type { DeepDreamConfig as DeepDreamConfigFromIndex, OrchestratedModelTask } from "../src/index.js";
 import type { EffortLevel as EffortLevelFromIndex } from "../src/index.js";
 
 describe("DEFAULT_CONFIG", () => {
@@ -48,6 +49,14 @@ describe("DEFAULT_CONFIG", () => {
 	it("no longer owns pi's nudge policy", () => {
 		expect("nudgeAfterSessions" in DEFAULT_CONFIG.dream).toBe(false);
 		expect("nudgeAfterHours" in DEFAULT_CONFIG.dream).toBe(false);
+	});
+
+	// deep-dream 是**手动任务**：有自己的子树默认值，但模型没有默认值（回退 `defaults.model`），
+	// 也**没有** `enabled` —— 「开」这件事就是用户显式触发那一次运行本身。
+	it("deepDream 默认只有 thinkLevel 与 maxCorpusBytes", () => {
+		expect(DEFAULT_CONFIG.deepDream).toEqual({ thinkLevel: "high", maxCorpusBytes: 240000 });
+		expect(DEFAULT_CONFIG.deepDream.model).toBeUndefined();
+		expect("enabled" in DEFAULT_CONFIG.deepDream).toBe(false);
 	});
 
 	// v2.3.0 起读写**不再**同口径：注入窗口只取索引最新的 50 行（写入口径保持 200 行 / 25600 B，
@@ -189,6 +198,65 @@ describe("taskModel", () => {
 		expect(taskModel(shared, "dream")).toBe("shared/model");
 		expect(taskModel({ ...shared, dream: { ...shared.dream, model: "own/model" } }, "dream")).toBe("own/model");
 		expect(taskModel({ ...shared, defaults: undefined }, "autoSurfacing")).toBeUndefined();
+	});
+});
+
+describe("deepDream 配置（手动任务）", () => {
+	const shared = (over: Partial<MemoryConfig> = {}): MemoryConfig => ({
+		...DEFAULT_CONFIG,
+		defaults: { model: "test/shared", sessionPersistence: { enabled: false } },
+		...over,
+	});
+
+	it("模型回退 defaults.model，per-task 覆盖它", () => {
+		expect(taskModel(shared(), "deepDream")).toBe("test/shared");
+		expect(taskModel(shared({ deepDream: { ...DEFAULT_CONFIG.deepDream, model: "own/deep" } }), "deepDream")).toBe(
+			"own/deep",
+		);
+	});
+
+	// 省略 `tasks` = 启动校验：手动任务绝不能出现在这里，否则没配它的健康会话会被一条手动功能的
+	// 配置拖成「记忆层不可用」。
+	it("requiredModels(cfg) 与 modelConfigErrors(cfg) 都不含 deepDream", () => {
+		const all = { ...shared(), autoSurfacing: { ...DEFAULT_CONFIG.autoSurfacing, enabled: true } };
+		expect(requiredModels(all).map((m) => m.task)).toEqual(["dream", "autoSurfacing"]);
+		expect(modelConfigErrors(all, () => true)).toEqual([]);
+	});
+
+	it('只有显式 requiredModels(cfg, ["deepDream"]) 才把它加入必需集合', () => {
+		expect(requiredModels(shared(), ["deepDream"])).toEqual([{ task: "deepDream", value: "test/shared" }]);
+		expect(modelConfigErrors(shared(), () => true, ["deepDream"])).toEqual([]);
+
+		// 没有 defaults.model：文案与其余任务同一形状（可操作，不是 TypeError）。
+		expect(requiredModels(DEFAULT_CONFIG, ["deepDream"])).toEqual([{ task: "deepDream", value: undefined }]);
+		expect(modelConfigErrors(DEFAULT_CONFIG, () => true, ["deepDream"])).toEqual([
+			'no model for deepDream — set "deepDream.model" or "defaults.model" in the host configuration',
+		]);
+	});
+
+	it("显式列出时顺序为 dream → deepDream → extractMemories → autoSurfacing", () => {
+		const all = {
+			...shared(),
+			extractMemories: { ...DEFAULT_CONFIG.extractMemories, enabled: true },
+			autoSurfacing: { ...DEFAULT_CONFIG.autoSurfacing, enabled: true },
+		};
+		expect(requiredModels(all, ["autoSurfacing", "extractMemories", "deepDream", "dream"]).map((m) => m.task)).toEqual(
+			["dream", "deepDream", "extractMemories", "autoSurfacing"],
+		);
+	});
+
+	// 与 `dream` / `extractMemories` 同一条路径：`deepMerge` 会把用户写的 `"deepDream": null` 原样带进来，
+	// 那时必须退到 defaults.model 或给一条可读错误，而不是抛 TypeError。
+	it("deepDream 子树为 null 时退到 defaults.model，不抛错", () => {
+		const nulled: MemoryConfig = { ...shared(), deepDream: null as unknown as MemoryConfig["deepDream"] };
+		expect(modelConfigErrors(nulled, () => true, ["deepDream"])).toEqual([]);
+		expect(requiredModel(nulled, "deepDream")).toBe("test/shared");
+
+		const bare: MemoryConfig = { ...DEFAULT_CONFIG, deepDream: null as unknown as MemoryConfig["deepDream"] };
+		expect(taskModel(bare, "deepDream")).toBeUndefined();
+		expect(() => requiredModel(bare, "deepDream")).toThrow(
+			'no model for deepDream — set "deepDream.model" or "defaults.model" in the host configuration',
+		);
 	});
 });
 
@@ -469,6 +537,15 @@ describe("公开出口", () => {
 	it("no longer exposes the three run* entry points", async () => {
 		const api = await import("../src/index.js");
 		for (const name of ["runSideQuery", "runExtract", "runDream"]) expect(name in api).toBe(false);
+	});
+
+	it("exposes the deep-dream config and the orchestrated task split", () => {
+		// 运行时：默认配置里已经带上一棵可用的子树。
+		const dd: DeepDreamConfigFromIndex = DEFAULT_CONFIG.deepDream;
+		// 编译期：单轮注册表只收这三个 id；`deepDream` 属于 `ModelTask` 但不在 `OrchestratedModelTask` 里。
+		const orchestrated: OrchestratedModelTask[] = ["dream", "extractMemories", "autoSurfacing"];
+		expect(dd.maxCorpusBytes).toBe(240000);
+		expect(orchestrated).toHaveLength(3);
 	});
 
 	it("exposes the 2.0.0 task model", async () => {

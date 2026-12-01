@@ -15,6 +15,13 @@ describe("moduleStatusRows", () => {
 		]);
 	});
 
+	// deep-dream 是手动任务，不进模块状态集合：适配层即使把 id 传进来也不多一行（仍是三行）。
+	it("never reports deepDream, even when the id is listed", () => {
+		expect(
+			moduleStatusRows(DEFAULT_CONFIG, ["dream", "deepDream", "extractMemories", "autoSurfacing"]).map((r) => r.id),
+		).toEqual(["dream", "extractMemories", "autoSurfacing"]);
+	});
+
 	it("marks tasks the adapter does not implement", () => {
 		expect(moduleStatusRows(DEFAULT_CONFIG, ["autoSurfacing"]).map((r) => [r.id, r.implemented])).toEqual([
 			["dream", false],

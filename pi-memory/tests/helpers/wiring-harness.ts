@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { SyncBackend, SyncEngine, SyncRuntime } from "@yandy0725/memory-core";
+import type { DeepDreamResult, SyncBackend, SyncEngine, SyncRuntime } from "@yandy0725/memory-core";
 import { vi } from "vitest";
 import type { MemoryConfig } from "../../src/config";
 import { PI_HOST_DEFAULTS } from "../../src/config";
@@ -56,6 +56,8 @@ const mocks = vi.hoisted(() => ({
 	syncInitSignals: [] as Array<AbortSignal | undefined>,
 	/** 只故障注入适配层直接调用的 writeManifest；core engine 内部仍走真实实现。 */
 	syncManifestWriteFailure: { current: null as Error | null },
+	/** 跨项目 deep-dream 的公开运行入口（`/deep-dream` 的唯一被测对象）。 */
+	runDeepDreamMock: vi.fn(),
 	readDreamMetaMock: vi.fn(),
 	writeDreamMetaMock: vi.fn().mockResolvedValue(undefined),
 	detectMemoryRootMoveHintMock: vi.fn().mockResolvedValue(null),
@@ -178,6 +180,9 @@ vi.mock("@yandy0725/memory-core", async (importOriginal) => {
 		},
 		scanEntries: mocks.scanEntriesMock,
 		runTask: mocks.runTaskMock,
+		// deep-dream 走独立入口：它跨项目读全量正文、不碰当前 store，所以既不是 runTask 的一员，
+		// 也不该被任何 store 级 stub 影响。
+		runDeepDream: mocks.runDeepDreamMock,
 	};
 });
 
@@ -230,6 +235,7 @@ export const syncInitSignals = mocks.syncInitSignals;
 export const syncManifestWriteFailure = mocks.syncManifestWriteFailure;
 export const scanEntriesMock = mocks.scanEntriesMock;
 export const runTaskMock = mocks.runTaskMock;
+export const runDeepDreamMock = mocks.runDeepDreamMock;
 export const shouldNudgeMock = mocks.shouldNudgeMock;
 export const readRecordedMemoryIndexMock = mocks.readRecordedMemoryIndexMock;
 export const readDreamMetaMock = mocks.readDreamMetaMock;
@@ -296,6 +302,9 @@ export function resetWiringMocks(): void {
 		if (task.id === "extractMemories") return Promise.resolve({ skipped: false, result: "saved 1" });
 		return Promise.resolve({ files: [], content: "" });
 	});
+	// 默认「一条候选」成功结果；每次都返回新对象（结果是可以被外部改写的普通对象）。
+	mocks.runDeepDreamMock.mockReset();
+	mocks.runDeepDreamMock.mockImplementation(async (): Promise<DeepDreamResult> => ({ ...DEEP_DREAM_RESULT }));
 	shouldNudgeMock.mockReset();
 	shouldNudgeMock.mockResolvedValue({ nudge: false, message: "", sessions: 0, newEntries: 0 });
 	readRecordedMemoryIndexMock.mockReset();
@@ -305,6 +314,15 @@ export function resetWiringMocks(): void {
 	writeDreamMetaMock.mockReset();
 	writeDreamMetaMock.mockResolvedValue(undefined);
 }
+
+/** `/deep-dream` 的默认成功结果：一条候选、三个项目。 */
+const DEEP_DREAM_RESULT: DeepDreamResult = {
+	reportPath: "deep-dream/CANDIDATES.md",
+	projectCount: 3,
+	entryCount: 2,
+	candidateCount: 1,
+	stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+};
 
 /** 「cwd → 目录末段」的唯一实现：`setupSession` 与 `resolveMemoryDir` 的 stub 必须用同一条规则。 */
 export function expectedDir(memoryDirRoot: string, cwd: string): string {

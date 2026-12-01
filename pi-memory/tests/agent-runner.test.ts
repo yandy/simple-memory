@@ -147,6 +147,61 @@ describe("runHeadlessAgent", () => {
 		expect(disposeMock).toHaveBeenCalledTimes(1);
 	});
 
+	it("rejects an already-aborted signal before initialization creates a session", async () => {
+		const controller = new AbortController();
+		const reason = new Error("cancelled before initialization");
+		controller.abort(reason);
+
+		await expect(
+			runHeadlessAgent({
+				task: "x",
+				cwd: "/mem",
+				modelRegistry: fakeRegistry,
+				model: "deepseek/deepseek-v4-flash",
+				signal: controller.signal,
+			}),
+		).rejects.toBe(reason);
+
+		expect(createAgentSessionMock).not.toHaveBeenCalled();
+		expect(promptMock).not.toHaveBeenCalled();
+		expect(disposeMock).not.toHaveBeenCalled();
+	});
+
+	it("disposes a session created after abort and never prompts it", async () => {
+		const controller = new AbortController();
+		const reason = new Error("cancelled while createAgentSession was pending");
+		let releaseCreate: ((value: unknown) => void) | undefined;
+		const blockedCreate = new Promise((resolve) => {
+			releaseCreate = resolve;
+		});
+		createAgentSessionMock.mockReturnValueOnce(blockedCreate);
+
+		const running = runHeadlessAgent({
+			task: "x",
+			cwd: "/mem",
+			modelRegistry: fakeRegistry,
+			model: "deepseek/deepseek-v4-flash",
+			signal: controller.signal,
+		});
+		await vi.waitFor(() => expect(createAgentSessionMock).toHaveBeenCalledTimes(1), { timeout: 15_000 });
+		controller.abort(reason);
+		releaseCreate?.({
+			session: {
+				prompt: promptMock,
+				subscribe: subscribeMock,
+				abort: abortMock,
+				steer: steerMock,
+				dispose: disposeMock,
+				getLastAssistantText: vi.fn().mockReturnValue(""),
+			},
+			extensionsResult: {},
+		});
+
+		await expect(running).rejects.toBe(reason);
+		expect(promptMock).not.toHaveBeenCalled();
+		expect(disposeMock).toHaveBeenCalledTimes(1);
+	});
+
 	it("aborts on signal", async () => {
 		const controller = new AbortController();
 

@@ -45,6 +45,8 @@ describe("index wiring — session_start", () => {
 		expect(Object.keys(tools[0].parameters.properties)).not.toContain("new_name");
 		expect(commands["memory"]).toBeDefined();
 		expect(commands["dream"]).toBeDefined();
+		// 手动任务：注册命令不等于加入启动集合（见 wiring-deep-dream「startup task set」）。
+		expect(commands["deep-dream"]).toBeDefined();
 
 		// 跨 session 也只注册一次：第二次 session_start 不得再注册
 		await handlers["session_start"][0]({}, s.uiCtx());

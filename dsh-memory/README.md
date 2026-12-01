@@ -49,6 +49,9 @@ value here.
 - Per-turn auto-surfacing
 - Per-turn extraction (`extractMemories.enabled`, off by default)
 - `/dream` tidy-up
+- `/deep-dream` cross-project candidate report — reads the memory of every project (full entry bodies go
+  to the configured model), never modifies the sources, and writes a report you copy into your global
+  `AGENTS.md` yourself. See the [reference](https://github.com/yandy/simple-memory/blob/main/docs/reference/dsh-memory.zh.md#deep-dream跨项目共性提炼).
 - **Cross-device sync** (on by default) — push this project's memory to a git remote and share it with
   another machine working on the same repository (see below)
 
@@ -96,6 +99,8 @@ Full semantics: [cross-device sync](https://github.com/yandy/simple-memory/blob/
 - There is no hard turn limit; `maxTurns` is best-effort and only the timeout is a hard stop.
 - `/dream` returns "started" immediately, with no confirmation prompt — the summary goes to the host log.
 - There is no "time to tidy up" nudge; only an explicit `/dream`.
+- `/deep-dream` returns "started" immediately and runs as two independent zero-tool calls: no worker, no
+  debug sub-session, so `deepDream.sessionPersistence` writes nothing on this side.
 - The extract prompt has no AGENTS.md block (dsh assembles it as opaque text with no stable marker).
 - The index is not frozen: dsh reassembles the system prompt every step, so the index is an
   asynchronously refreshed snapshot. Sync runs to completion **before** the first snapshot refresh of a

@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG, defaultMemoryRoot, expandTilde, type MemoryConfig, merg
 
 export type {
 	AutoSurfacingConfig,
+	DeepDreamConfig,
 	DefaultsConfig,
 	ExtractMemoriesConfig,
 	MemoryConfig,

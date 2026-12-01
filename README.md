@@ -8,7 +8,7 @@ single line in `MEMORY.md`; two harnesses pointed at the same machine read and w
 | Package | What it is | npm |
 |---|---|---|
 | [memory-core](./memory-core) | Harness-agnostic layer: disk format, `MemoryStore`, two-level locking, snapshots, injection policy, the `memory` tool contract. Imports only `node:*`. | `@yandy0725/memory-core` |
-| [pi-memory](./pi-memory) | pi adapter: the `memory` tool, `/memory`, `/dream`, auto-surfacing and extraction, cross-device sync. | `@yandy0725/pi-memory` |
+| [pi-memory](./pi-memory) | pi adapter: the `memory` tool, `/memory`, `/dream`, `/deep-dream`, auto-surfacing and extraction, cross-device sync. | `@yandy0725/pi-memory` |
 | [dsh-memory](./dsh-memory) | DeepSeek harness (`@deepseek-ai/dsh`, cordis) adapter, sharing the same on-disk memory as pi. | `@yandy0725/dsh-memory` |
 
 The adapter owns the host-specific half — when to inject, how to render, which model to call.
@@ -50,6 +50,16 @@ One known behaviour: on `resume` / `fork` / `reload` pi keeps the index recorded
 it would break the prompt cache), so startup convergence still runs and the disk still updates, but **this
 session's `memory_index` will not show the memories that just synced in** until the next compaction or the
 next session. See [why the index is frozen](./docs/reference/pi-memory.zh.md#为什么索引要冻结).
+
+## Cross-project deep dream
+
+Both adapters expose a manual `/deep-dream`. It reads the memory of **every** project under the memory
+root — the full entry bodies go to the configured model — and turns rules that hold across projects into
+a candidate report you copy into your global `AGENTS.md` yourself. Source memories stay read-only, a run
+with no qualifying candidate is a normal result, and the command reports the report path. The model comes
+from `deepDream.model` or `defaults.model` and is checked only when you run the command.
+
+Details: [memory-core reference](./docs/reference/memory-core.zh.md#deep-dream跨项目共性提炼).
 
 ## Docs
 
