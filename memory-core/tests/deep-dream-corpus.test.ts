@@ -206,18 +206,32 @@ describe("collectDeepDreamCorpus: 来源范围", () => {
 		expect(corpus.projects.map((p) => p.id)).toEqual(["P001", "P002"]);
 	});
 
-	it("按传入的 platform 判定 entry 可见性", async () => {
+	it("按 win32 口径过滤保留名 entry", async () => {
 		const project = await addDeepDreamProject(root, "git", "reserved");
 		// win32 宿主上普通路径的 `con.md` 命中的是设备而不是文件：保留名必须经 `\\?\` 前缀创建。
 		await createReservedNameFixture(project, "con.md", serializeEntryFile(deepDreamEntryMeta("con"), "正文。"));
 		await addDeepDreamEntry(project, "normal.md");
 
 		try {
-			const posix = await collect({ platform: "linux" });
-			expect(posix.projects[0].entries.map((e) => e.file)).toEqual(["con.md", "normal.md"]);
-
+			// 这一半在任一宿主上都可执行：win32 口径只按名字判可见性，从不用普通路径打开 `con.md`。
 			const win32 = await collect({ platform: "win32" });
 			expect(win32.projects[0].entries.map((e) => e.file)).toEqual(["normal.md"]);
+		} finally {
+			await removeReservedNameFixture(project, "con.md");
+		}
+	});
+
+	// win32 宿主上不给这条断言：即使 `con.md` 是经 `\\?\` 建出来的真实文件，收集器也只能拿普通路径去打开
+	// 它 —— 命中的是设备，所以「POSIX 视角能读到保留名」在 win32 宿主上不可能成立。
+	it.skipIf(process.platform === "win32")("按 linux 口径把保留名 entry 当普通文件读入", async () => {
+		const project = await addDeepDreamProject(root, "git", "reserved");
+		await createReservedNameFixture(project, "con.md", serializeEntryFile(deepDreamEntryMeta("con"), "正文。"));
+		await addDeepDreamEntry(project, "normal.md");
+
+		try {
+			const posix = await collect({ platform: "linux" });
+			expect(posix.projects[0].entries.map((e) => e.file)).toEqual(["con.md", "normal.md"]);
+			expect(posix.projects[0].entries[0].body).toBe("正文。");
 		} finally {
 			await removeReservedNameFixture(project, "con.md");
 		}
@@ -467,7 +481,7 @@ describe("assertDeepDreamCorpusUnchanged", () => {
 		await expect(assertDeepDreamCorpusUnchanged(corpus)).resolves.toBeUndefined();
 	});
 
-	it("以非宿主平台收集的语料在完全未变化时也通过", async () => {
+	it("以 win32 口径收集的语料在完全未变化时也通过复核", async () => {
 		const projectDir = await addDeepDreamProject(root, "local", "reserved");
 		await addDeepDreamEntry(projectDir, "normal.md", { meta: { name: "Normal" }, body: "第一段。" });
 		// 保留名只在 win32 口径下不可见：拿它做夹具，「复核用错了平台」立刻表现为指纹差异
@@ -476,15 +490,30 @@ describe("assertDeepDreamCorpusUnchanged", () => {
 			"con.md",
 			serializeEntryFile(deepDreamEntryMeta("con"), "保留名正文。"),
 		);
-		// 故意取与宿主相反的平台：两边都必须真的生效，否则这项回归在任一平台上都是空的
-		const pinned: NodeJS.Platform = process.platform === "win32" ? "linux" : "win32";
 
 		try {
-			const corpus = await collect({ platform: pinned });
-			expect(corpus.projects[0].entries.map((e) => e.file)).toEqual(
-				pinned === "win32" ? ["normal.md"] : ["con.md", "normal.md"],
-			);
-			// 源一个字节都没改：复核必须用同一套平台口径，否则会把 con.md 重新算进来/踢出去
+			const corpus = await collect({ platform: "win32" });
+			expect(corpus.projects[0].entries.map((e) => e.file)).toEqual(["normal.md"]);
+			// POSIX 宿主上这里就是「非宿主平台」口径：复核若把 con.md 重新算进来，指纹立刻不符
+			await expect(assertDeepDreamCorpusUnchanged(corpus)).resolves.toBeUndefined();
+		} finally {
+			await removeReservedNameFixture(projectDir, "con.md");
+		}
+	});
+
+	// win32 宿主上不给这半边：linux 口径要用普通路径打开 `con.md`，那是设备而不是文件，断言不可能成立。
+	it.skipIf(process.platform === "win32")("以 linux 口径收集的语料在完全未变化时也通过复核", async () => {
+		const projectDir = await addDeepDreamProject(root, "local", "reserved");
+		await addDeepDreamEntry(projectDir, "normal.md", { meta: { name: "Normal" }, body: "第一段。" });
+		await createReservedNameFixture(
+			projectDir,
+			"con.md",
+			serializeEntryFile(deepDreamEntryMeta("con"), "保留名正文。"),
+		);
+
+		try {
+			const corpus = await collect({ platform: "linux" });
+			expect(corpus.projects[0].entries.map((e) => e.file)).toEqual(["con.md", "normal.md"]);
 			await expect(assertDeepDreamCorpusUnchanged(corpus)).resolves.toBeUndefined();
 		} finally {
 			await removeReservedNameFixture(projectDir, "con.md");
