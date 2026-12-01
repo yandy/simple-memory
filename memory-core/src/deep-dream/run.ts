@@ -42,12 +42,15 @@ export interface DeepDreamResult {
 
 type Phase = "synthesis" | "review";
 
-const ZERO_STATS: DeepDreamReportStats = {
-	drafted: 0,
-	reviewKept: 0,
-	rejectedByReview: 0,
-	rejectedByGate: 0,
-};
+/**
+ * 每次运行都要一份新的零值统计。
+ *
+ * 返回给调用方的 `stats` 是可以被外部改写的普通对象；如果多条路径共享同一个模块级常量，调用方改动一次结果
+ * 就会污染后续运行与它们的报告。
+ */
+function zeroStats(): DeepDreamReportStats {
+	return { drafted: 0, reviewKept: 0, rejectedByReview: 0, rejectedByGate: 0 };
+}
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
 	signal?.throwIfAborted();
@@ -119,7 +122,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 		};
 
 		let candidates: DeepDreamCandidate[] = [];
-		let stats = ZERO_STATS;
+		let stats: DeepDreamReportStats = zeroStats();
 		if (corpus.projects.length >= 2) {
 			const synthesis = await runModel("synthesis", buildDeepDreamSynthesisPrompt(corpus));
 			const draft = parseDeepDreamCandidates(synthesis).candidates;

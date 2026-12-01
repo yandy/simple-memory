@@ -514,3 +514,54 @@ describe("runDeepDream: same-process nonqueueing lock", () => {
 		expect(laterFake.requests).toHaveLength(1);
 	});
 });
+
+describe("runDeepDream: zero stats belong to one run", () => {
+	const ZERO = { drafted: 0, reviewKept: 0, rejectedByReview: 0, rejectedByGate: 0 };
+	const cases: { path: string; projects: number; replies: Reply[]; reportLines: string[] }[] = [
+		{
+			path: "insufficient projects",
+			projects: 1,
+			replies: [],
+			reportLines: ["Deep dream did not run"],
+		},
+		{
+			path: "an empty draft",
+			projects: 2,
+			replies: [completed([])],
+			reportLines: [
+				"- Drafted: 0",
+				"- Kept after review: 0",
+				"- Rejected by review: 0",
+				"- Rejected by the evidence gate: 0",
+			],
+		},
+	];
+
+	it.each(cases)(
+		"keeps a later run and its report at zero after the $path result is mutated",
+		async ({ projects, replies, reportLines }) => {
+			await buildProjects(projects);
+			const first = await runDeepDream({
+				cfg: makeConfig(fixture.root),
+				ports: { headless: scriptedPort(...replies).port },
+			});
+			expect(first.stats).toEqual(ZERO);
+
+			// 调用方改写自己拿到的 stats：既不能污染后续运行，也不能在共享对象上被下一轮反向重置。
+			first.stats.drafted = 99;
+			first.stats.rejectedByGate = 7;
+
+			const second = await runDeepDream({
+				cfg: makeConfig(fixture.root),
+				ports: { headless: scriptedPort(...replies).port },
+			});
+
+			expect(second.stats).toEqual(ZERO);
+			expect(second.stats).not.toBe(first.stats);
+			expect(first.stats).toMatchObject({ drafted: 99, rejectedByGate: 7 });
+			const report = await readFile(second.reportPath, "utf8");
+			for (const line of reportLines) expect(report).toContain(line);
+			expect(report).not.toContain("- Drafted: 99");
+		},
+	);
+});
