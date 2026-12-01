@@ -10,6 +10,7 @@ import {
 	MemoryStore,
 	mergeConfig,
 	projectDirName,
+	withFsRetry,
 } from "@yandy0725/memory-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apply, inject, name } from "../src/index.js";
@@ -38,7 +39,8 @@ beforeEach(async () => {
 afterEach(async () => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
-	await rm(dir, { recursive: true, force: true });
+	// deep-dream 的报告发布是原子 rename，刚放掉的句柄在 Windows 上会瞬时占着目录（EBUSY）。
+	await withFsRetry(() => rm(dir, { recursive: true, force: true }));
 });
 
 type Fake = ReturnType<typeof createFakeCtx>;
@@ -106,8 +108,8 @@ function memoryToolOf(fake: Fake, agentId: string) {
 }
 
 function runMemoryCommand(fake: Fake, agent: unknown, rawInput = "") {
-	expect(fake.commands).toHaveLength(2);
-	// 按名字取：`apply` 现在同时注册 `/memory` 与 `/dream`，顺序不是契约。
+	expect(fake.commands).toHaveLength(3);
+	// 按名字取：`apply` 同时注册 `/memory`、`/dream` 与 `/deep-dream`，顺序不是契约。
 	const command = fake.commands.find((candidate) => candidate.name === "memory");
 	expect(command).toBeDefined();
 	return command?.handler({ agent, rawInput, signal: new AbortController().signal });
@@ -118,14 +120,28 @@ type Decision = { kind: "reject" } | { kind: "enter"; messages: any[] };
 
 /** 侧查询回复：宿主 chunk 词汇里的一条纯文本流（block-start → text-delta → block-end → finish）。 */
 function llmStreamReplying(text: string): FakeCtxOptions["llmStream"] {
-	return () => ({
+	return () => textStream(text);
+}
+
+function textStream(text: string) {
+	return {
 		async *[Symbol.asyncIterator]() {
 			yield { type: "block-start", index: 0, blockType: "text" };
 			yield { type: "text-delta", index: 0, text };
 			yield { type: "block-end", index: 0, block: { type: "text", text } };
 			yield { type: "finish", reason: { kind: "stop" } };
 		},
-	});
+	};
+}
+
+/** 第 n 次调用回 `texts[n]`（超出范围时重复最后一条）：deep-dream 的两轮是两个独立请求。 */
+function llmStreamReplyingSequence(...texts: string[]): FakeCtxOptions["llmStream"] {
+	let call = 0;
+	return () => {
+		const text = texts[Math.min(call, texts.length - 1)] ?? "";
+		call += 1;
+		return textStream(text);
+	};
 }
 
 /**
@@ -196,10 +212,10 @@ describe("apply — 全局注册（每进程一次）", () => {
 		expect(typeof section.text).toBe("function");
 	});
 
-	it("registers the /memory and /dream commands once", async () => {
+	it("registers the /memory, /dream and /deep-dream commands once", async () => {
 		const { fake } = await setup();
 
-		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream"]);
+		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream", "deep-dream"]);
 		for (const command of fake.commands) expect(command.description.length).toBeGreaterThan(0);
 	});
 
@@ -376,7 +392,7 @@ describe("apply — per-agent 生命周期", () => {
 
 		// 配置坏了不等于插件坏了：section 与命令照常注册，用户才看得见原因。
 		expect(fake.sections.map((section) => section.name)).toEqual(["memory_index"]);
-		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream"]);
+		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream", "deep-dream"]);
 
 		const agent = fake.makeAgent({ id: "s1", cwd });
 		await fake.emitter.agentCreated(agent);
@@ -420,7 +436,7 @@ describe("apply — per-agent 生命周期", () => {
 		expect(typeof dispose).toBe("function");
 		dispose();
 		expect(fake.sections).toHaveLength(1);
-		expect(fake.commands).toHaveLength(2);
+		expect(fake.commands).toHaveLength(3);
 
 		fake.disposeAll();
 		expect(fake.sections).toEqual([]);
@@ -565,7 +581,7 @@ describe("apply — 启动期降级与每轮召回", () => {
 		expect(typeof dispose).toBe("function");
 
 		expect(fake.sections.map((section) => section.name)).toEqual(["memory_index"]);
-		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream"]);
+		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream", "deep-dream"]);
 		expect(resolveCallConfig).toHaveBeenCalledTimes(1);
 
 		const agent = fake.makeAgent({ id: "s1", cwd });
@@ -922,5 +938,75 @@ describe("apply — extract 的常驻 worker（agent/created 建、turn-stopping
 		expect(fake.childCreateOptions).toEqual([]);
 		await fake.emitter.turnStopping({ agent });
 		expect(fake.childCreateOptions).toEqual([]);
+	});
+
+	it("runs /deep-dream as two independent zero-tool llm.stream calls with no child session", async () => {
+		// deep-dream 扫的是**记忆根**下的全部项目（`<root>/git/<project>`），不是本会话的那一个项目目录。
+		// 三个真 fixture 项目：证据门槛是「3 个项目 ≥ 3」，两个项目时同一条候选只是 2/2。
+		for (let index = 0; index < 3; index += 1) {
+			await seedEntry(
+				join(root, "git", `project-${index}`),
+				"Note",
+				`cross-project note ${index}`,
+				`PROJECT-${index}-FULL-BODY 的完整正文。`,
+			);
+		}
+		const deepDreamReply = (rule: string) =>
+			JSON.stringify({
+				candidates: [
+					{
+						id: "C01",
+						title: "Reuse the release checklist",
+						rule,
+						kind: "convention",
+						rationale: "Three projects independently recorded the same checklist.",
+						evidence: ["P001-E001", "P002-E001", "P003-E001"],
+					},
+				],
+			});
+		const stream = vi.fn(
+			llmStreamReplyingSequence(deepDreamReply("first-round rule"), deepDreamReply("reviewed rule")),
+		);
+		const { fake } = await setup({ llmStream: stream }, rowConfig({ deepDream: { model: "prov/deep" } }));
+		const agent = fake.makeAgent({ id: "s1", cwd });
+		await fake.emitter.agentCreated(agent);
+
+		const command = fake.commands.find((candidate) => candidate.name === "deep-dream");
+		expect(command).toBeDefined();
+		const result = await command?.handler({ agent, rawInput: "", signal: new AbortController().signal });
+		expect(result.kind).toBe("success");
+
+		// 两轮都在**既有零工具端口**上跑：`headlessFor` 把 `builtinTools: "none"` + `memoryTool: null`
+		// 路由到 `llm.stream()`，所以这里既没有常驻 worker，也没有子会话（也就没有调试转录）。
+		await vi.waitFor(() => expect(stream.mock.calls.length).toBe(2), { timeout: 15_000 });
+		for (const [options] of stream.mock.calls as Array<[Record<string, unknown>]>) {
+			expect(options).toMatchObject({ provider: "prov", model: "deep" });
+			// 零工具一问一答没有会话可挂靠：传 sessionId 会触发宿主 fail-closed 的 checkpoint 策略。
+			expect(options.sessionId).toBeUndefined();
+		}
+		expect(fake.childCreateOptions).toEqual([]);
+		expect(fake.childSessions).toEqual([]);
+
+		// 报告只落在记忆根自己的 deep-dream 目录，绝不写进任一源项目目录。
+		await vi.waitFor(() => expect(existsSync(join(root, "deep-dream", "CANDIDATES.md"))).toBe(true), {
+			timeout: 15_000,
+		});
+		expect(existsSync(join(root, "git", "project-0", "deep-dream"))).toBe(false);
+	}, 30_000);
+
+	it("creates no extract/dream worker or debug session for a deepDream key alone", async () => {
+		// deep-dream 走**既有零工具端口**（两轮 llm.stream），既不需要常驻 worker，也不落调试会话。
+		// 只写了 `deepDream` 的会话必须和没写它一样：零子会话。
+		const { fake } = await setup(
+			{},
+			rowConfig({ defaults: { model: "prov/x" }, deepDream: { model: "prov/deep" } }),
+		);
+		const agent = fake.makeAgent({ id: "s1", cwd, events: ONE_USER_TURN });
+		await fake.emitter.agentCreated(agent);
+
+		expect(fake.childCreateOptions).toEqual([]);
+		expect(fake.childSessions).toEqual([]);
+		// 命令本身照旧可用（只是这一轮没有 worker 可给）：注册数不因 deepDream 键变化。
+		expect(fake.commands.map((command) => command.name)).toEqual(["memory", "dream", "deep-dream"]);
 	});
 });

@@ -1,6 +1,6 @@
 import { unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { HeadlessAgentPort, MemoryConfig } from "@yandy0725/memory-core";
+import type { DeepDreamResult, HeadlessAgentPort, MemoryConfig } from "@yandy0725/memory-core";
 import {
 	indexCapacity,
 	indexInjectionCapacity,
@@ -9,6 +9,7 @@ import {
 	parseEntryIndex,
 	readLockStatus,
 	resolveMemoryDir,
+	runDeepDream,
 	runTask,
 	sameSyncRemote,
 	syncLockPath,
@@ -454,7 +455,7 @@ export function createMemoryCommand(deps: CommandDeps): CommandDefinitionLike {
 }
 
 /**
- * `/dream` 命令需要的依赖：运行时（store + config + memoryDir）、按运行时现造的端口、
+ * `/dream` 与 `/deep-dream` 共用的依赖：运行时（store + config + memoryDir）、按运行时现造的端口、
  * 以及两条日志通道（dsh 的命令没有 `ui.notify`，宿主日志是唯一能报结果的地方）。
  */
 export interface DreamCommandDeps {
@@ -536,6 +537,93 @@ export function createDreamCommand(deps: DreamCommandDeps): CommandDefinitionLik
 			return {
 				kind: "success",
 				text: "Dream started: consolidating memory files in the background. The summary is written to the host log.",
+			};
+		},
+	};
+}
+
+/**
+ * deep-dream 的后台摘要：候选数、覆盖范围与报告路径 —— dsh 里它是这条轮次唯一的结果出口
+ *（命令已经返回，宿主日志是唯一还能说话的地方）。
+ *
+ * 措辞刻意带上「项目/entry 数」而不是只说候选数：报告声称的覆盖范围是用户判断这份结果有多大
+ * 参考价值的唯一依据，而零候选也是一份**成功**结果（覆盖了全部项目，只是没有候选过门槛）。
+ */
+function deepDreamSummary(result: DeepDreamResult): string {
+	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
+	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	if (result.candidateCount === 0) {
+		return `no candidates cleared the cross-project evidence bar; analyzed ${projects}, ${entries}. Report: ${result.reportPath}`;
+	}
+	const noun = result.candidateCount === 1 ? "candidate" : "candidates";
+	return `${result.candidateCount} ${noun} from ${projects}, ${entries}. Report: ${result.reportPath}`;
+}
+
+/**
+ * `/deep-dream`：跨项目共性提炼（手动任务）。
+ *
+ * 与 `/dream` 同款的两条 dsh 约束（没有确认通道、不 await 整轮），另加两条 deep-dream 专属事实：
+ *
+ * 1. **零工具两轮**：core 的两轮请求都是 `builtinTools: "none"` + `memoryTool: null`，于是既有的
+ *    `headlessFor` 直接把它们路由到 `llm.stream()`。所以这里**不建 worker、不传转录**：没有会话就
+ *    没有可落盘的东西，`deepDream.sessionPersistence` 因此被零工具端口忽略（配置层照旧接受它）。
+ * 2. **回执就是隐私披露点**：显式运行会把**全部项目**的完整 entry 正文发给配置的模型，比单项目
+ *    dream 的范围大得多。dsh 没有确认框，所以回执必须写清范围（记忆根）、生效模型与外发内容，
+ *    源记忆只读。
+ *
+ * 缺模型 / 模型引用不像 `<provider>/<model>` 这类**能在发起前判定**的错误就地报在命令结果里，
+ * 且一律用 `deepDream.model` 与插件行的措辞（dsh 不读 memory.json）。
+ */
+export function createDeepDreamCommand(deps: DreamCommandDeps): CommandDefinitionLike {
+	return {
+		name: "deep-dream",
+		description: "Analyze memories across all local projects into a candidate report (starts immediately, runs in the background)",
+		// **不传 `input`**：同 `/dream`，宿主的 `normalizeDefinition` 要求 `input.hint` 非空，而这个命令不收参数。
+		async handler(inv) {
+			const rt = deps.registry.get(inv.agent.session.id);
+			if (rt === undefined) {
+				return {
+					kind: "error",
+					text:
+						'Cannot run deep-dream: no memory runtime for this session. Run /memory in the session that owns the memory directory; if the plugin never activated here, look for a "simple-memory" warning in the host log and fix the row config.',
+				};
+			}
+			if (rt.error !== null) {
+				return { kind: "error", text: `Cannot run deep-dream: the memory layer is not initialized.\n${rt.error}` };
+			}
+			if (rt.store === null || rt.memoryDir === null) {
+				// store-registry 保证 store === null 时 error 必非空；这里只是防御，不是可达路径。
+				return { kind: "error", text: "Cannot run deep-dream: the memory layer is not initialized." };
+			}
+			const model = taskModel(rt.config, "deepDream");
+			if (model === undefined) {
+				return {
+					kind: "error",
+					text:
+						"Cannot run deep-dream: no model configured — set deepDream.model (or defaults.model) in the plugin row config.",
+				};
+			}
+			if (parseModelRef(model) === null) {
+				return {
+					kind: "error",
+					text: `Cannot run deep-dream: deepDream model "${model}" must be "<provider>/<model>" — fix deepDream.model (or defaults.model) in the plugin row config.`,
+				};
+			}
+
+			// 两轮各 600s：命令立刻返回，结果与失败都写宿主日志。`inv.signal` 一直传下去，
+			// 宿主的取消因此能中止在途请求（core 在每一轮请求与发布前都检查它）。
+			const run = runDeepDream({
+				cfg: rt.config,
+				ports: { headless: deps.headlessFor(rt) },
+				signal: inv.signal,
+			});
+			void run.then(
+				(result) => deps.info("simple-memory: deep-dream finished: %s", deepDreamSummary(result)),
+				(e: unknown) => deps.warn("simple-memory: deep-dream failed: %s", errorMessage(e)),
+			);
+			return {
+				kind: "success",
+				text: `Deep dream started: analyzing every project under ${resolve(rt.config.memoryDir)} with ${model}; full entry contents are sent to that model and source memories are read-only. The candidate report is written under that root and the summary is in the host log.`,
 			};
 		},
 	};

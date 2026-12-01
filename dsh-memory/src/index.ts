@@ -2,7 +2,7 @@ import type { HeadlessAgentPort, MemoryToolOnWrite } from "@yandy0725/memory-cor
 import { MEMORY_TOOL_GUIDELINES, MEMORY_TOOL_SNIPPET, projectIdentity, TASKS, taskModel } from "@yandy0725/memory-core";
 import type { AgentsLike, NestedMemoryToolOptions, SessionWorker } from "./agent-session.js";
 import { createSessionWorker } from "./agent-session.js";
-import { createDreamCommand, createMemoryCommand } from "./commands.js";
+import { createDeepDreamCommand, createDreamCommand, createMemoryCommand } from "./commands.js";
 import { errorMessage } from "./errors.js";
 import { createTurnStoppingListener } from "./extract.js";
 import type { LlmLike } from "./headless.js";
@@ -27,8 +27,8 @@ import { createDshTranscript } from "./transcript.js";
  * dsh-memory 的 cordis 插件入口：把九个模块装配成一个 bundle。
  *
  * 装配顺序：行 config → auto-surfacing 可用性 → 四个 per-session 容器 → 端口（零工具侧查询 /
- * 嵌套子会话）→ 全局注册（section + `/memory` + `/dream`，每进程一次）→ per-agent 生命周期
- * （created / disposed）→ 每轮召回（pre-step waterfall）→ 每轮结束的抽取（turn-stopping）。
+ * 嵌套子会话）→ 全局注册（section + `/memory` + `/dream` + `/deep-dream`，每进程一次）→
+ * per-agent 生命周期（created / disposed）→ 每轮召回（pre-step waterfall）→ 每轮结束的抽取（turn-stopping）。
  *
  * 两条贯穿全局的约束：
  *
@@ -320,6 +320,17 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 			info: (message, ...params) => ctx.logger.info(message, ...params),
 		}),
 	);
+	// `/deep-dream`：跨项目共性提炼（手动任务）。两轮都是零工具请求，`headlessFor` 会把它们路由到
+	// `llm.stream()` —— 不建 worker、不落调试会话。它与 `/dream` 共用同一组依赖：运行时取自 registry，
+	// 端口按运行时现造，结果与失败写宿主日志。
+	ctx.commands.register(
+		createDeepDreamCommand({
+			registry,
+			headlessFor,
+			warn: (message, ...params) => ctx.logger.warn(message, ...params),
+			info: (message, ...params) => ctx.logger.info(message, ...params),
+		}),
+	);
 
 	// 6. `agent/created`：串行、且在创建完成前被 await —— 这是唯一的异步窗口。记忆目录要探 git remote
 	//    （异步），而 core 的工具 handler 只能在执行时同步 `getStore()`，所以目录必须在这里解析完。
@@ -403,6 +414,9 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 		// 启用（extract）或用户写了 `dream` 键时才建，避免给每个会话留一对空子会话。
 		// dream worker 只在用户**显式配了** dream 键时才建（`/dream` 是手动命令，没写就别为它留一个空
 		// 子会话）。没建时 `/dream` 会返回一条可操作的报错，而不是静默什么都不做。
+		// `deepDream` 键**刻意不在这里判**：deep-dream 的两轮都是零工具请求（`builtinTools: "none"` +
+		// `memoryTool: null`），`headlessFor` 会直接把它们路由到 `llm.stream()`，没有任何需要 worker
+		// 或会话转录的路径。只写了 `deepDream` 的会话因此和没写它一样：零子会话。
 		const wantsDream = setKeys.includes("dream");
 		if (rt.store !== null && rt.memoryDir !== null) {
 			const ownerAgents = scopedAgents ?? agents;

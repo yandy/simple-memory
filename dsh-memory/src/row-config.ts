@@ -53,16 +53,21 @@ function matchesType(value: unknown, expected: unknown): boolean {
 }
 
 /**
- * `model` 与 `sessionPersistence` 只在**承载模型配置的四个子树**里合法。
+ * `model` 与 `sessionPersistence` 只在**承载模型配置的五个子树**里合法。
  *
  * 这两个子键在 core 的类型里合法、但在 `DEFAULT_CONFIG` 里没有默认值，所以只能靠名字认。
  * 光认名字不够：`lock.model` / `sessionSearch.sessionPersistence` 都是用户把 `model` 嵌套错一层的
  * 典型写法，而那一层错正好落在「配错模型名的人」身上 —— 静默并进去的后果是零告警，而
  * `/memory` 还会告诉他「你没配 model」，把他真做过的事否掉，并压掉唯一能暴露错误的那条诊断。
+ *
+ * `deepDream` 是手动任务（没有模块状态行），但它的 `model` / `sessionPersistence` 与其余四个
+ * 子树同一套配置契约：不留在这里的话用户配的 `deepDream.model` 会被当成未知键丢掉，
+ * `/deep-dream` 于是反过来说「你没配模型」。
  */
 const MODEL_BEARING_SUBTREES: readonly string[] = Object.freeze([
 	"defaults",
 	"dream",
+	"deepDream",
 	"autoSurfacing",
 	"extractMemories",
 ]);

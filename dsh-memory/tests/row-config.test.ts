@@ -149,6 +149,7 @@ describe("resolveRowConfig", () => {
 		const { config, warnings } = resolveRowConfig({
 			defaults: { model: "prov/shared", sessionPersistence: { enabled: true } },
 			dream: { model: "prov/dream" },
+			deepDream: { model: "prov/deep", sessionPersistence: { enabled: true } },
 			autoSurfacing: { model: "prov/surfacing" },
 			extractMemories: { model: "prov/extract", sessionPersistence: { enabled: false } },
 		});
@@ -156,9 +157,26 @@ describe("resolveRowConfig", () => {
 		expect(config.defaults?.model).toBe("prov/shared");
 		expect(config.defaults?.sessionPersistence).toEqual({ enabled: true });
 		expect(config.dream.model).toBe("prov/dream");
+		expect(config.deepDream.model).toBe("prov/deep");
+		// 字段被接受并保留：dsh 的零工具请求没有会话可落盘，忽略它发生在端口层，配置层不做删改。
+		expect(config.deepDream.sessionPersistence).toEqual({ enabled: true });
 		expect(config.autoSurfacing.model).toBe("prov/surfacing");
 		expect(config.extractMemories.model).toBe("prov/extract");
 		expect(config.extractMemories.sessionPersistence).toEqual({ enabled: false });
+	});
+
+	it("validates deepDream.maxCorpusBytes as a number", () => {
+		const accepted = resolveRowConfig({ deepDream: { maxCorpusBytes: 120_000 } });
+		expect(accepted.warnings).toEqual([]);
+		expect(accepted.config.deepDream.maxCorpusBytes).toBe(120_000);
+
+		// 预算来自 JSON：字符串在 core 里会被 `requirePositiveBudget` 拒掉，但那时已经过了一轮配置合并，
+		// 用户看到的是一句运行期错误。这里就地告警并保留默认值，让 /memory 能说清是哪一行写错了。
+		const rejected = resolveRowConfig({ deepDream: { maxCorpusBytes: "240000" } });
+		expect(rejected.warnings).toContain(
+			'config key "deepDream.maxCorpusBytes" must be number, got string — ignored',
+		);
+		expect(rejected.config.deepDream.maxCorpusBytes).toBe(DEFAULT_CONFIG.deepDream.maxCorpusBytes);
 	});
 
 	it("warns about a wrongly-typed nested key and keeps the default", () => {
