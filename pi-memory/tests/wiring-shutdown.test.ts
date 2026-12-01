@@ -3,9 +3,9 @@
  *
  * harness 必须排在本文件其他 import 之前：它注册了 `vi.mock`，顺序错了 mock 不生效。
  */
-import type { SyncRoundResult } from "@yandy0725/memory-core";
+import type { DeepDreamResult, SyncRoundResult } from "@yandy0725/memory-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureUnhandledRejections, createFakePi, disposableCtx, enableTestSync, flush, resetWiringMocks, runTaskMock, setupSession, syncEngines, uiCtx, uiWith, waitFor } from "./helpers/wiring-harness";
+import { captureUnhandledRejections, createFakePi, disposableCtx, enableTestSync, flush, resetWiringMocks, runDeepDreamMock, runTaskMock, setupSession, syncEngines, uiCtx, uiWith, waitFor } from "./helpers/wiring-harness";
 import memoryFactory from "../index";
 import { loadConfig } from "../src/config";
 
@@ -59,6 +59,81 @@ describe("index wiring — session_shutdown", () => {
 			},
 		);
 		await Promise.resolve();
+		expect(settled).toBe(false);
+
+		release?.();
+		await shutdown;
+		expect(settled).toBe(true);
+	});
+
+	// deep-dream 是超长后台任务（两轮各 600s）：shutdown 不能等它自然结束，必须先中止在途运行，
+	// 而中止产生的 rejection 不得漏成未处理 rejection（pi 没有全局 handler，Node 会直接杀进程）。
+	it("session_shutdown aborts the in-flight deep-dream run and swallows its rejection", async () => {
+		let signal: AbortSignal | undefined;
+		runDeepDreamMock.mockImplementationOnce(
+			(call: { signal: AbortSignal }) =>
+				new Promise((_resolve, reject) => {
+					signal = call.signal;
+					call.signal.addEventListener("abort", () => reject(new Error("aborted at shutdown")));
+				}),
+		);
+		const notify = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		const caught = await captureUnhandledRejections(async () => {
+			await commands["deep-dream"].handler(
+				"",
+				s.uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
+			);
+			expect(signal?.aborted).toBe(false);
+
+			await handlers["session_shutdown"][0](
+				{ type: "session_shutdown", reason: "quit" },
+				s.uiCtx(),
+			);
+
+			expect(signal?.aborted).toBe(true);
+			await flush();
+		});
+
+		expect(caught).toEqual([]);
+		expect(notify).toHaveBeenCalledWith("Deep dream failed: aborted at shutdown", "error");
+	});
+
+	// 取消不是「不等」：还在收尾的那一份仍然进 `inFlight` 账本，shutdown 有界等它
+	// （否则原子发布的 tmp 文件会在进程退出时被截在半个状态）。
+	it("session_shutdown waits for a deep-dream run that ignores the abort and keeps settling", async () => {
+		let release: (() => void) | undefined;
+		runDeepDreamMock.mockImplementationOnce(
+			() =>
+				new Promise<DeepDreamResult>((resolve) => {
+					release = () => resolve({
+						reportPath: "deep-dream/CANDIDATES.md",
+						projectCount: 3,
+						entryCount: 2,
+						candidateCount: 1,
+						stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+					});
+				}),
+		);
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+		await commands["deep-dream"].handler(
+			"",
+			s.uiCtx({ hasUI: true, ui: { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
+		);
+
+		let settled = false;
+		const shutdown = handlers["session_shutdown"][0]({ type: "session_shutdown", reason: "quit" }, s.uiCtx()).then(
+			() => {
+				settled = true;
+			},
+		);
+		// 一个宏任务足够让「不等」的 shutdown 跑完：它还挂着就说明在等这一份。
+		await flush();
 		expect(settled).toBe(false);
 
 		release?.();
