@@ -81,8 +81,8 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 任何测试。只改 `*/tests/**` 会跑 `code` 那一档（含 Windows），但不跑任何冒烟。
 
 锁文件不单独设 job：每个安装步骤都是 `require-lockfile: true`（等价于 `pnpm install --frozen-lockfile`），
-清单里的依赖范围、`pnpm-workspace.yaml` 的 `overrides`、`packageManager` 钉的 pnpm 版本，任一与
-`pnpm-lock.yaml` 不一致都会在那一步直接失败（各有自己的报错文案）。
+清单里的依赖范围、`packageManager` 钉的 pnpm 版本，任一与 `pnpm-lock.yaml` 不一致都会在那一步直接失败
+（各有自己的报错文案）。
 
 随包发布的 README（`*/README*.md`）与 `dsh-memory/cordis.patch.yml` 是另一档：它们不跑代码测试（`code`
 仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、`assert-pack-manifest` 要求它
