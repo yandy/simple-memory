@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { mkdir, readdir as fsReaddir, open as fsOpen, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir as fsReaddir, open as fsOpen, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -391,9 +391,14 @@ describe("collectDeepDreamCorpus: 失败而不是隐瞒缺口", () => {
 		const other = await addDeepDreamEntry(project, "b.md", { meta: { name: "Beta" }, body: "换进去的正文。" });
 		const replacement = await readFile(other);
 
+		// 替换文件先落在**独立路径**上，再 `rename` 覆盖：它的 inode 在旧文件仍存在时分配，所以
+		// 必然与旧 inode 不同。`rm` + `writeFile` 在同一条路径上会被文件系统立刻复用刚释放的 inode
+		// （CI 的 runner 上实测如此），身份校验于是正确地认为「还是同一个文件」，断言就靠运气了。
+		const staged = join(project, "replacement.staged");
+		await writeFile(staged, replacement);
+
 		const counter = await swapOnOpen(async () => {
-			await rm(entryPath);
-			await writeFile(entryPath, replacement);
+			await rename(staged, entryPath);
 		});
 
 		const error = await rejection(collect());
