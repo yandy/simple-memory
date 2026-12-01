@@ -75,7 +75,7 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 | 输出 | 命中条件 | 打开哪些 job |
 |---|---|---|
 | `code` | 任何非 `.md`、非 `docs/` 的改动 | `test`（ubuntu + windows：`typecheck` / `lint` / `vitest`） |
-| `artifact` | 源码、`package.json`、构建与打包配置、`scripts/`、`LICENSE`、随包发布的 README、`dsh-memory/cordis.patch.yml`、CI 自身 | `test-dist`、`workspace-smoke`、`pack-smoke`、以及 push 到 main 时的 `registry-smoke` |
+| `artifact` | 源码、`package.json`、构建与打包配置、`scripts/`、`LICENSE`、随包发布的 README、`dsh-memory/cordis.patch.yml`、CI 自身 | `test-dist`、`bundle-smoke`、`pack-smoke` |
 
 只改仓库级文档（`docs/**` 与根目录的 `*.md`）时两个输出全为 false，只剩 `changes` 跑 —— 这些改动不触发
 任何测试。只改 `*/tests/**` 会跑 `code` 那一档（含 Windows），但不跑任何冒烟。
@@ -88,8 +88,12 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、`assert-pack-manifest` 要求它
 存在，`cordis.patch.yml` 同时在 `files`、`exports` 与 `dsh.bundle.patch` 里，删掉它们就是发一个坏包。
 
-`artifact` 是**显式清单**：新增顶层源目录或新的构建配置文件时必须加进去，否则打包与 registry 冒烟会在相关
+`artifact` 是**显式清单**：新增顶层源目录或新的构建配置文件时必须加进去，否则打包与 bundled 冒烟会在相关
 改动上静默跳过。`*/vitest.config.ts` 也在清单里 —— 它是 `test-dist` 关 alias 的开关。
+
+`bundle-smoke` 在 PR 与 main 上是同一条 job、同一套断言：它只打适配层 tarball 并在干净目录离线安装，core
+必须从包内解析（见 [architecture.md](./architecture.md) 的「仓内解析 vs 发布形态」），所以不存在「core 还没
+发布就先跳过适配层验证」的分支，也不需要用仓内 tarball 或依赖覆盖冒充用户安装。
 
 三条 check 脚本（`check:license` / `check:host-deps` / `check:memory-core-deps`）只在 ubuntu 腿跑：它们是
 纯 Node 脚本，与平台无关。

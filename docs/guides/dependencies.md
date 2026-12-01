@@ -31,38 +31,45 @@ peer 下限，CI 跑在冒烟也会跑的那一档上，不给「声明支持、
 `grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"` 零命中（`.d.ts` 命中不算）。因此也不导出
 schemastery `Config`（那需要运行时 import），行 config 由 `src/row-config.ts` 自己校验。
 
-## `@yandy0725/memory-core`：开发走仓内源码，运行走 registry
+## `@yandy0725/memory-core`：源码 / 仓内 dist / bundled dist
 
-适配层对 core 有两条互斥的解析路径，必须同时成立：
+适配层把 core 当作工作区依赖，并在发布时把当前工作区的那一份内置进 tarball。三条解析路径互不冒充：
 
 | 时机 | 解析到 | 由什么保证 |
-|------|--------|-----------|
+|------|--------|----------------|
 | 开发（`pnpm test` / `typecheck`） | `../memory-core/src/index.ts` | `vitest.config.ts` 的 `resolve.alias` + `tsconfig.json` 的 `paths` |
-| 构建 / 运行时 | 包 `exports` → `dist` → registry 上的版本 | `tsconfig.build.json` 清空 `paths` + `dependencies` 的 caret 范围 |
+| 构建 / `test-dist` | 仓内 `memory-core/dist` | `tsconfig.build.json` 清空 `paths` + 包 `exports` + `MEMORY_CORE_FROM_DIST=1` |
+| 用户安装适配层 | tarball 内 `node_modules/@yandy0725/memory-core/dist` | `dependencies` 的 `workspace:*` + `bundleDependencies` + 离线安装冒烟 |
 
 推论：
 
-- core **只写进 `dependencies`**，不写进 `devDependencies`（workspace 已经会链接，重复声明只会制造第二份
-  副本，让两条路径悄悄漂移）。
-- 范围写 `^x.y.z`，不写 `file:` / `workspace:` / `*` / `latest`。
+- core **只写进 `dependencies`**，值精确为 `workspace:*`；不写 `devDependencies` —— workspace 已经会链接，
+  重复声明只会制造第二份副本，让两条路径悄悄漂移。也不写 `^x.y.z`：registry 范围会让安装去拉一份与仓内
+  代码无关的 core，而且不再随包内置。
+- `bundleDependencies` 必须精确列出 core 一项：漏了 tarball 里就没有 core，混进宿主包会把
+  `@earendil-works/*` / `@deepseek-ai/*` 这类必须由宿主提供的包一起打进发布物。
+- 两个适配层现有的 `prepack` 先构建仓内 core 再同步 LICENSE：手工 `pnpm pack`、`smoke:bundle` 与
+  `pnpm publish` 共用同一条路径，不依赖调用者记得先去别的目录 build（`--ignore-scripts` 会跳过它们，
+  那不是认可的打包/发布路径）。
 - 构建配置不得继承源码别名，否则产物会对着比 registry 更新的源码编出来。
-- **适配层 import 的每个 core 导出都必须存在于声明的范围里**：core 新增导出时先发 core、再抬范围。
+- 内置 core 的版本必须与仓内 `memory-core/package.json` 一致；core 有新内容就必须用新版本号，但**不要求
+  立即发布**（见 [release.md](./release.md) 的「版本身份」）。
 
 单宿主策略键不进 core 的配置契约：像 `dream.nudgeAfterSessions` 只属于 pi 的配置；`sync.pushDebounceMs`
 因为在两个宿主上都有消费者（写入后去抖发布）才能进 `MemoryConfig`，而退出兜底的推送不设键。
 
 执行点：
 
-- `pnpm run check:memory-core-deps`（`test` job）—— 静态检查上面几条。
-- `pnpm run smoke:workspace`（`workspace-smoke` job）—— 仓内 tarball 装进干净目录，core 用 overrides 钉住，保证适配层解析到的就是它。
-- `pnpm run smoke:registry`（`registry-smoke` job，只在 main 跑）—— 适配层 tarball 装进干净目录、依赖只从
-  registry 拉，断言解析到的 core 在目录内、版本满足范围、能真读写。未发布的适配层在找不到满足范围的
-  core 时只打 notice 跳过；去掉 `private` 后同一条件变成失败。
+- `pnpm run check:memory-core-deps`（`test` job）—— 静态检查上面的声明，以及开发期源码 / 构建期仓内 dist
+  两条解析路径和锁文件的 `link:../memory-core`。
+- `pnpm run smoke:bundle`（`bundle-smoke` job；可带 `pi-memory` / `dsh-memory` 目录名只跑一个）—— 只打
+  适配层 tarball，离线装进干净目录，断言 core 解析在适配层包内、版本精确等于仓内版本、能真读写。
 
-三者互不冒充；`test-dist` 另用 `MEMORY_CORE_FROM_DIST=1` 覆盖仓内 dist。
+两者互不冒充；`test-dist` 另用 `MEMORY_CORE_FROM_DIST=1` 覆盖仓内 dist。
 
 ## 依赖自动更新
 
 `.github/dependabot.yml` 周更、限 5 个 PR、dev 依赖 minor/patch 成组；刻意的 `ignore` 只有三类：
-`@earendil-works/*`、`@deepseek-ai/*`（都钉精确版本，见上）与 `@yandy0725/memory-core`（workspace 内依赖，
-自动更新只会产出必然红 CI 的 PR 或绕开发布顺序）。要动这些版本走独立变更，顺手删 `ignore` 条目不算。
+`@earendil-works/*`、`@deepseek-ai/*`（都钉精确版本，见上）与 `@yandy0725/memory-core`（适配层声明的是
+`workspace:*` 并内置当前工作区的 core，core 另走独立发布，自动 PR 抬高范围只会打断这条链路）。要动这些
+版本走独立变更，顺手删 `ignore` 条目不算。

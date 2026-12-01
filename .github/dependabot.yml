@@ -15,8 +15,8 @@ updates:
       # 宿主提供包，见 docs/guides/dependencies.md「pi 宿主包的版本」：三个 devDependency 精确钉死 1.5.0，
       # 升级必然连带改源码，不能由自动 PR 代替决策。
       - dependency-name: "@earendil-works/*"
-      # workspace 内依赖：走符号链接，registry 出新版本时不应抬高 ^1.0.0（发布顺序见
-      # docs/guides/release.md）。
+      # workspace 内依赖：适配层写死 `workspace:*` 并把当前工作区的 core 内置进发布物，core 另走独立发布；
+      # dependabot 抬高范围只会打断这条链路（见 docs/guides/dependencies.md）。
       - dependency-name: "@yandy0725/memory-core"
       # dsh 宿主包，见 docs/guides/dependencies.md「dsh 宿主包」：九个包在 dsh-memory 的
       # devDependencies 里精确钉死（0.2.2-rc.1，cordis 为 4.1.0），升级必然连带改源码，

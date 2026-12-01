@@ -333,12 +333,14 @@ core 的工具文案有三个通道，在 dsh 里的落点如下：
 ```sh
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 顺序不能反：build 配置经 workspace 符号链接解析 core 的 dist/
 pnpm -F @yandy0725/dsh-memory run test
+pnpm run smoke:bundle dsh-memory   # 离线装一次适配层 tarball，验证包内 bundled core 与真实读写
 ```
 
-`@yandy0725/memory-core` 有两条解析路径，与 `pi-memory` 同口径：**开发**（`pnpm test` / `typecheck`）
-经 `vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 指向 `../memory-core/src/index.ts`，
-**构建与运行时**经包 `exports` 解析 `dist/`，用户机器上就是从 registry 装的那个版本。
-`pnpm run check:memory-core-deps` 静态守这条，`pnpm run smoke:registry` 真装一次验证（见
+`@yandy0725/memory-core` 有三条解析路径，与 `pi-memory` 同口径：**开发**（`pnpm test` / `typecheck`）
+经 `vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 指向 `../memory-core/src/index.ts`；**构建**
+经包 `exports` 解析仓内的 `dist/`；**用户安装**时解析的是适配层 tarball 内自带的那份 `dist/`
+（`bundleDependencies`，不在安装或运行时回退到公共 npm）。`pnpm run check:memory-core-deps` 静态守内置声明
+与上面两条仓内路径，`pnpm run smoke:bundle` 离线装一次验证 bundled 路径、版本与真读写（见
 [依赖管理](../guides/dependencies.md)）。
 
 设计保证：`dsh-memory/dist/**/*.js` 里 **零** `@deepseek-ai` 引用。宿主包全部只以 `import type`

@@ -24,7 +24,8 @@ pi install npm:@yandy0725/pi-memory
 
 With dsh: see the two build/install commands in [dsh-memory](./dsh-memory).
 
-You do not install `memory-core` yourself; both adapters depend on it.
+You do not install `memory-core` yourself: each adapter tarball carries its own copy, built from this
+workspace.
 
 ## Where memory lives
 
@@ -73,7 +74,7 @@ pnpm install                   # root + all three workspaces
 pnpm test                      # tests for all three packages
 pnpm run typecheck && pnpm run lint
 pnpm -F @yandy0725/memory-core run build   # dist/ (ESM + .d.ts + maps)
-pnpm run smoke:registry        # build first: pulls memory-core from the registry and checks the published shape
+pnpm run smoke:bundle          # build first: packs each adapter with its bundled core, installs it offline
 ```
 
 MIT
