@@ -1,5 +1,5 @@
-import type { Dirent } from "node:fs";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import type { Dirent, Stats } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type EntryMeta, parseEntryFile } from "../store/entry-file.js";
 import { isEntryFileNameForRead } from "../store/filename.js";
@@ -18,8 +18,10 @@ import { sha256Hex } from "../sync/hash.js";
  * - **失败而不是隐瞒缺口**：目录枚举失败、entry 读不出来、frontmatter 解析不出、字节不是合法 UTF-8，
  *   都让整轮在模型调用之前失败。跳过一条坏 entry 会让报告声称「覆盖了全部记忆」，而实际漏了 ——
  *   这是这个功能最不能犯的错。
- * - **绝不跟随符号链接**：项目目录或 entry 文件上的链接会把语料换成根外（甚至远端）的内容，而
- *   deep-dream 的隐私边界正是「只读本机这个记忆根里的记忆」。
+ * - **绝不跟随符号链接**：`git`/`local` 根、项目目录或 entry 文件上的链接会把语料换成根外（甚至远端）
+ *   的内容，而 deep-dream 的隐私边界正是「只读本机这个记忆根里的记忆」。静态链接在发现阶段就拒绝；
+ *   entry 还要再从**同一个** handle 上 `fstat` 一次，确认它就是 open 之前 `lstat` 看到的那个普通文件，
+ *   之后才从该 handle 读内容 —— 名字在检查与读取之间被换掉时，替换目标的字节一个都不会被消费。
  */
 
 /** 一个源 entry：稳定 ID + 原始字节哈希 + 共享解析器的结果。 */
@@ -67,6 +69,15 @@ export interface DeepDreamCorpus {
 
 const PROJECT_KINDS = ["git", "local"] as const;
 
+/**
+ * 每份语料收集时生效的平台。
+ *
+ * 平台不属于 `DeepDreamCorpus` 的形状（那是任务契约），但复核必须用**同一个口径**重新收集：
+ * 以非宿主平台收集的语料若按宿主平台复核，会凭空多出或漏掉 Windows 保留名 entry，
+ * 于是「完全没变」的源被误判成「源变了」。私有 WeakMap 记住它，对外形状一个字段也不多。
+ */
+const corpusPlatforms = new WeakMap<DeepDreamCorpus, NodeJS.Platform>();
+
 function describeError(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
@@ -105,6 +116,33 @@ interface PendingEntry {
 	body: string;
 }
 
+/**
+ * 从「已经打开的那个 handle」读 entry 的字节，读完必定关闭。
+ *
+ * `before` 是 open 之前**紧邻**那次 `lstat` 的结果。open 之后再 `fstat` 一次同一个 handle，只有
+ * `dev` + `ino` 与 `before` 一致、且仍指向普通文件，才认为读到的是同一个文件；否则关闭并拒绝。
+ * 这样「名字在检查之后、读取之前被换成链接」的最坏结果是失败，而不是把链接目标的字节交给模型。
+ */
+async function readVerifiedEntryBuffer(label: string, path: string, before: Stats): Promise<Buffer> {
+	const where = `deep-dream entry ${label}`;
+	const handle = await open(path, "r").catch((error: unknown) => {
+		throw new Error(`Cannot read ${where}: ${describeError(error)}`);
+	});
+	try {
+		const opened = await handle.stat().catch((error: unknown) => {
+			throw new Error(`Cannot read ${where}: ${describeError(error)}`);
+		});
+		if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) {
+			throw new Error(`Refusing to read ${where}: it changed between the lstat check and the read`);
+		}
+		return await handle.readFile().catch((error: unknown) => {
+			throw new Error(`Cannot read ${where}: ${describeError(error)}`);
+		});
+	} finally {
+		await handle.close();
+	}
+}
+
 /** 项目目录内部：文件名口径与 store 读路径完全一致，内容按原始字节读。 */
 async function readProjectEntries(
 	project: { label: string; dir: string },
@@ -114,16 +152,6 @@ async function readProjectEntries(
 	for (const dirent of await readDirectory(project.dir, `entries of ${project.label}`)) {
 		// 文件名口径复用读方向谓词：这里看不到 MEMORY.md、`.lock`、`.backups`，也看不到非 .md 文件。
 		if (!isEntryFileNameForRead(dirent.name, platform)) continue;
-		const path = join(project.dir, dirent.name);
-		// `lstat` 看的是链接本身，不是它的目标：符号链接在这里被拒绝，之后既不会 stat 也不会 read 目标。
-		const info = await lstat(path).catch((error: unknown) => {
-			throw new Error(`Cannot read deep-dream entry ${project.label}/${dirent.name}: ${describeError(error)}`);
-		});
-		if (info.isSymbolicLink()) {
-			throw new Error(`Refusing to read deep-dream entry ${project.label}/${dirent.name}: it is a symbolic link`);
-		}
-		// 目录、FIFO、socket 不是 entry：对 FIFO 调 readFile 会永久挂住整轮分析。
-		if (!info.isFile()) continue;
 		names.push(dirent.name);
 	}
 	// 稳定 ID 建立在文件名的码位序上（不是 localeCompare）：同一份语料在任何机器上都得到同一套 ID。
@@ -131,18 +159,28 @@ async function readProjectEntries(
 
 	const entries: PendingEntry[] = [];
 	for (const name of names) {
-		const buffer = await readFile(join(project.dir, name)).catch((error: unknown) => {
-			throw new Error(`Cannot read deep-dream entry ${project.label}/${name}: ${describeError(error)}`);
+		const label = `${project.label}/${name}`;
+		const path = join(project.dir, name);
+		// `lstat` 看的是链接本身，不是它的目标：符号链接在这里被拒绝，之后既不会 stat 也不会 read 目标。
+		// 这次 lstat 与下面的 open 紧邻，它就是 `readVerifiedEntryBuffer` 用来比对身份的基准。
+		const info = await lstat(path).catch((error: unknown) => {
+			throw new Error(`Cannot read deep-dream entry ${label}: ${describeError(error)}`);
 		});
+		if (info.isSymbolicLink()) {
+			throw new Error(`Refusing to read deep-dream entry ${label}: it is a symbolic link`);
+		}
+		// 目录、FIFO、socket 不是 entry：对 FIFO 调 readFile 会永久挂住整轮分析。
+		if (!info.isFile()) continue;
+		const buffer = await readVerifiedEntryBuffer(label, path, info);
 		const text = buffer.toString("utf8");
 		// 非法 UTF-8 会被 toString 折成 U+FFFD：往返不一致就说明原始字节不是合法 UTF-8。
 		// 把替代字符发进 prompt，等于让模型分析一份谁也没写过的文本。
 		if (!Buffer.from(text, "utf8").equals(buffer)) {
-			throw new Error(`Cannot read deep-dream entry ${project.label}/${name}: not valid UTF-8`);
+			throw new Error(`Cannot read deep-dream entry ${label}: not valid UTF-8`);
 		}
 		const parsed = parseEntryFile(text);
 		if (!parsed) {
-			throw new Error(`Cannot parse deep-dream entry ${project.label}/${name}: missing or invalid frontmatter`);
+			throw new Error(`Cannot parse deep-dream entry ${label}: missing or invalid frontmatter`);
 		}
 		// rawHash 打的是**原始字节**：往返校验之后 `text` 的 UTF-8 编码与 `buffer` 逐字节相同，
 		// 所以这里对文本做 sha256 等于对原文件做 sha256，CRLF 原样计入。归一只发生在 parseEntryFile
@@ -177,6 +215,16 @@ export async function collectDeepDreamCorpus(
 	const candidates: Array<{ label: string; dir: string }> = [];
 	for (const kind of PROJECT_KINDS) {
 		const parent = join(base, kind);
+		// 先看这一层目录**自身**：`<root>/git` 若是链接，readdir 会直接跟到记忆根之外，而其下的项目与
+		// entry 看起来都是普通目录/文件 —— 不需要任何竞态就能越界。
+		const parentInfo = await lstat(parent).catch((error: unknown) => {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+			throw new Error(`Cannot read deep-dream project directory ${parent}: ${describeError(error)}`);
+		});
+		if (parentInfo === null) continue;
+		if (parentInfo.isSymbolicLink()) {
+			throw new Error(`Refusing to read deep-dream project directory ${parent}: it is a symbolic link`);
+		}
 		for (const dirent of await readDirectory(parent, `project directory ${parent}`)) {
 			if (dirent.isSymbolicLink()) {
 				throw new Error(`Refusing to read deep-dream project ${kind}/${dirent.name}: it is a symbolic link`);
@@ -243,7 +291,17 @@ export async function collectDeepDreamCorpus(
 		for (const entry of project.entries) entriesById.set(entry.id, entry);
 	}
 
-	return { root: base, projects, serialized, byteLength, fingerprint, entriesById, maxCorpusBytes };
+	const corpus: DeepDreamCorpus = {
+		root: base,
+		projects,
+		serialized,
+		byteLength,
+		fingerprint,
+		entriesById,
+		maxCorpusBytes,
+	};
+	corpusPlatforms.set(corpus, platform);
+	return corpus;
 }
 
 /**
@@ -254,7 +312,11 @@ export async function collectDeepDreamCorpus(
  * 源项目不因为一次分析被挡住读写，代价是必须在发布前再验一次。
  */
 export async function assertDeepDreamCorpusUnchanged(corpus: DeepDreamCorpus): Promise<void> {
-	const current = await collectDeepDreamCorpus(corpus.root, { maxCorpusBytes: corpus.maxCorpusBytes });
+	// 平台取自收集时的上下文：以另一套平台口径复核会把未变化的语料误判成变化。
+	const current = await collectDeepDreamCorpus(corpus.root, {
+		maxCorpusBytes: corpus.maxCorpusBytes,
+		platform: corpusPlatforms.get(corpus),
+	});
 	if (current.fingerprint !== corpus.fingerprint) {
 		throw new Error("deep-dream sources changed since collection; re-run the analysis to analyse the current memory set");
 	}

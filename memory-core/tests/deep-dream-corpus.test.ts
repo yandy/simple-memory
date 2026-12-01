@@ -1,4 +1,4 @@
-import { mkdir, readdir as fsReaddir, readFile, readFile as fsReadFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readdir as fsReaddir, open as fsOpen, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -6,25 +6,29 @@ import {
 	collectDeepDreamCorpus,
 	type DeepDreamCorpus,
 } from "../src/deep-dream/corpus.js";
+import { serializeEntryFile } from "../src/store/entry-file.js";
 import {
 	addDeepDreamEntry,
 	addDeepDreamProject,
 	createDeepDreamFixture,
+	deepDreamEntryMeta,
 	listDeepDreamTree,
 	writeDeepDreamRaw,
 	type DeepDreamFixture,
 } from "./helpers/deep-dream.js";
+import { createReservedNameFixture, removeReservedNameFixture } from "./helpers/reserved-name.js";
 
 /**
  * `vi.spyOn` 对 `node:fs/promises` 不可用（ESM 命名空间不可配置），所以用整模块 mock + `importOriginal`
- * 透传真实实现，只把 `readdir` / `readFile` 包成 spy：除被点名的调用外全部照旧走真实 fs。
+ * 透传真实实现，只把 `readdir` / `open` 包成 spy：除被点名的调用外全部照旧走真实 fs。
  *
- * 注入 errno 是这两条「读不出来必须中止」的**唯一**可移植造法：chmod 000 在 win32 上造不出
- * 「存在但读不了」，而以 root 跑测试时 POSIX 上也不生效。
+ * 两条注入点各管一件事：注入 errno 是「读不出来必须中止」的**唯一**可移植造法（chmod 000 在 win32 上造不出
+ * 「存在但读不了」，以 root 跑测试时 POSIX 上也不生效）；`open` 被点名时可以在「`lstat` 已经通过、字节还没读」
+ * 的那个确定窗口里把路径换掉。
  */
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
-	return { ...actual, readdir: vi.fn(actual.readdir), readFile: vi.fn(actual.readFile) };
+	return { ...actual, readdir: vi.fn(actual.readdir), open: vi.fn(actual.open) };
 });
 
 interface OnceSpy {
@@ -34,15 +38,15 @@ interface OnceSpy {
 }
 
 const readdirSpy = vi.mocked(fsReaddir) as unknown as OnceSpy;
-const readFileSpy = vi.mocked(fsReadFile) as unknown as OnceSpy;
+const openSpy = vi.mocked(fsOpen) as unknown as OnceSpy;
 
 /** 收尾必须装回真实实现：`mockImplementationOnce` 若没被消费（断言提前失败）留着会污染后续用例。 */
 async function restoreRealFs(): Promise<void> {
 	const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 	readdirSpy.mockReset();
 	readdirSpy.mockImplementation(actual.readdir as unknown as (...args: never[]) => Promise<unknown>);
-	readFileSpy.mockReset();
-	readFileSpy.mockImplementation(actual.readFile as unknown as (...args: never[]) => Promise<unknown>);
+	openSpy.mockReset();
+	openSpy.mockImplementation(actual.open as unknown as (...args: never[]) => Promise<unknown>);
 }
 
 function errnoError(code: string): NodeJS.ErrnoException {
@@ -52,6 +56,13 @@ function errnoError(code: string): NodeJS.ErrnoException {
 }
 
 const BUDGET = 240_000;
+
+/**
+ * Windows 保留名 entry 只写在这些项目目录里。
+ * `afterEach` 必须先把保留名文件经 `\\?\` 前缀摘掉，再递归删夹具：win32 宿主上普通路径的 `rm` 命中的是设备，
+ * 直接 `rm(root, { recursive: true })` 会失败并指出 EBUSY/EPERM，而不是测试想要的那个结论。
+ */
+const RESERVED_NAME_PROJECT_DIRS = [join("git", "reserved"), join("local", "reserved")] as const;
 
 let fixture: DeepDreamFixture;
 let root: string;
@@ -63,6 +74,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	await restoreRealFs();
+	for (const dir of RESERVED_NAME_PROJECT_DIRS) await removeReservedNameFixture(join(root, dir), "con.md");
 	await fixture.cleanup();
 });
 
@@ -78,6 +90,29 @@ async function rejection(promise: Promise<unknown>): Promise<Error> {
 	);
 	expect(error, "expected the collection to reject").toBeInstanceOf(Error);
 	return error as Error;
+}
+
+/**
+ * 把一个 entry 路径在**确定**的窗口里换掉：`open` 被点名时先执行 `swap`，再走真实 `open`。
+ * 这个顺序恰好就是「`lstat` 已经通过、内容还没读」，不依赖任何时序运气；返回的计数器记录
+ * 实现从 handle 上真正发起过几次 `readFile` —— 「没读到链接目标的字节」是断言，不是承诺。
+ */
+async function swapOnOpen(swap: () => Promise<void>): Promise<{ reads: () => number }> {
+	let reads = 0;
+	const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+	openSpy.mockImplementationOnce(async (path: never, flags: never) => {
+		await swap();
+		const handle = await actual.open(path, flags);
+		return {
+			stat: () => handle.stat(),
+			readFile: () => {
+				reads += 1;
+				return handle.readFile();
+			},
+			close: () => handle.close(),
+		};
+	});
+	return { reads: () => reads };
 }
 
 const SOURCE_CHANGED = "deep-dream sources changed since collection; re-run the analysis to analyse the current memory set";
@@ -172,15 +207,20 @@ describe("collectDeepDreamCorpus: 来源范围", () => {
 	});
 
 	it("按传入的 platform 判定 entry 可见性", async () => {
-		const project = await addDeepDreamProject(root, "git", "alpha");
-		await addDeepDreamEntry(project, "con.md");
+		const project = await addDeepDreamProject(root, "git", "reserved");
+		// win32 宿主上普通路径的 `con.md` 命中的是设备而不是文件：保留名必须经 `\\?\` 前缀创建。
+		await createReservedNameFixture(project, "con.md", serializeEntryFile(deepDreamEntryMeta("con"), "正文。"));
 		await addDeepDreamEntry(project, "normal.md");
 
-		const posix = await collect({ platform: "linux" });
-		expect(posix.projects[0].entries.map((e) => e.file)).toEqual(["con.md", "normal.md"]);
+		try {
+			const posix = await collect({ platform: "linux" });
+			expect(posix.projects[0].entries.map((e) => e.file)).toEqual(["con.md", "normal.md"]);
 
-		const win32 = await collect({ platform: "win32" });
-		expect(win32.projects[0].entries.map((e) => e.file)).toEqual(["normal.md"]);
+			const win32 = await collect({ platform: "win32" });
+			expect(win32.projects[0].entries.map((e) => e.file)).toEqual(["normal.md"]);
+		} finally {
+			await removeReservedNameFixture(project, "con.md");
+		}
 	});
 
 	it("根或 git/、local/ 不存在时得到空语料而不是报错", async () => {
@@ -262,14 +302,80 @@ describe("collectDeepDreamCorpus: 失败而不是隐瞒缺口", () => {
 		expect(error.message).toBe(`Cannot enumerate deep-dream project directory ${join(root, "git")}: EIO: simulated`);
 	});
 
-	it("entry 读取失败时上抛，不跳过这条记忆", async () => {
+	it("entry 打开失败时上抛，不跳过这条记忆", async () => {
 		const project = await addDeepDreamProject(root, "git", "bad");
 		await addDeepDreamEntry(project, "a.md");
-		readFileSpy.mockImplementationOnce(() => Promise.reject(errnoError("EIO")));
+		openSpy.mockImplementationOnce(() => Promise.reject(errnoError("EIO")));
 
 		const error = await rejection(collect());
 
 		expect(error.message).toBe("Cannot read deep-dream entry git/bad/a.md: EIO: simulated");
+	});
+
+	it.skipIf(process.platform === "win32")("拒绝作为符号链接的 git/ 根", async () => {
+		// 链接目标里是一条**完全合法**的 entry：如果实现跟了这条链接，它会静默变成「正常项目」而不报错。
+		const escaped = await addDeepDreamProject(join(root, "outside"), "git", "escaped");
+		await addDeepDreamEntry(escaped, "secret.md");
+		await symlink(join(root, "outside", "git"), join(root, "git"), "dir");
+
+		const error = await rejection(collect());
+
+		expect(error.message).toBe(
+			`Refusing to read deep-dream project directory ${join(root, "git")}: it is a symbolic link`,
+		);
+	});
+
+	it.skipIf(process.platform === "win32")("拒绝作为符号链接的 local/ 根", async () => {
+		const escaped = await addDeepDreamProject(join(root, "outside"), "local", "escaped");
+		await addDeepDreamEntry(escaped, "secret.md");
+		await symlink(join(root, "outside", "local"), join(root, "local"), "dir");
+
+		const error = await rejection(collect());
+
+		expect(error.message).toBe(
+			`Refusing to read deep-dream project directory ${join(root, "local")}: it is a symbolic link`,
+		);
+	});
+
+	it("lstat 通过之后、读内容之前被换成另一个文件：拒绝且一个字节都不从 handle 读", async () => {
+		const project = await addDeepDreamProject(root, "git", "alpha");
+		const entryPath = await addDeepDreamEntry(project, "a.md", { meta: { name: "Alpha" }, body: "真正的正文。" });
+		// 替换目标接的是一条**合法** entry：如果实现没校验身份，它会静默进语料而不是失败。
+		const other = await addDeepDreamEntry(project, "b.md", { meta: { name: "Beta" }, body: "换进去的正文。" });
+		const replacement = await readFile(other);
+
+		const counter = await swapOnOpen(async () => {
+			await rm(entryPath);
+			await writeFile(entryPath, replacement);
+		});
+
+		const error = await rejection(collect());
+
+		expect(error.message).toBe(
+			"Refusing to read deep-dream entry git/alpha/a.md: it changed between the lstat check and the read",
+		);
+		expect(counter.reads()).toBe(0);
+	});
+
+	it.skipIf(process.platform === "win32")("lstat 通过之后、读内容之前被换成指向根外的链接：拒绝且不读链接目标", async () => {
+		const project = await addDeepDreamProject(root, "git", "alpha");
+		const entryPath = await addDeepDreamEntry(project, "a.md", { meta: { name: "Alpha" }, body: "真正的正文。" });
+		// 根外（不在 git/、local/ 之下）的一条合法 entry：跟了链接就会把它的字节送进 prompt
+		await mkdir(join(root, "outside"), { recursive: true });
+		const secret = join(root, "outside", "secret.md");
+		await writeFile(secret, serializeEntryFile(deepDreamEntryMeta("secret"), "SECRET-OUTSIDE-BODY"));
+
+		const counter = await swapOnOpen(async () => {
+			await rm(entryPath);
+			await symlink(secret, entryPath, "file");
+		});
+
+		const error = await rejection(collect());
+
+		expect(error.message).toBe(
+			"Refusing to read deep-dream entry git/alpha/a.md: it changed between the lstat check and the read",
+		);
+		expect(counter.reads()).toBe(0);
 	});
 
 	it.skipIf(process.platform === "win32")("拒绝符号链接的项目目录", async () => {
@@ -359,6 +465,30 @@ describe("assertDeepDreamCorpusUnchanged", () => {
 	it("字节完全一致时通过", async () => {
 		const { corpus } = await corpusWithOneEntry();
 		await expect(assertDeepDreamCorpusUnchanged(corpus)).resolves.toBeUndefined();
+	});
+
+	it("以非宿主平台收集的语料在完全未变化时也通过", async () => {
+		const projectDir = await addDeepDreamProject(root, "local", "reserved");
+		await addDeepDreamEntry(projectDir, "normal.md", { meta: { name: "Normal" }, body: "第一段。" });
+		// 保留名只在 win32 口径下不可见：拿它做夹具，「复核用错了平台」立刻表现为指纹差异
+		await createReservedNameFixture(
+			projectDir,
+			"con.md",
+			serializeEntryFile(deepDreamEntryMeta("con"), "保留名正文。"),
+		);
+		// 故意取与宿主相反的平台：两边都必须真的生效，否则这项回归在任一平台上都是空的
+		const pinned: NodeJS.Platform = process.platform === "win32" ? "linux" : "win32";
+
+		try {
+			const corpus = await collect({ platform: pinned });
+			expect(corpus.projects[0].entries.map((e) => e.file)).toEqual(
+				pinned === "win32" ? ["normal.md"] : ["con.md", "normal.md"],
+			);
+			// 源一个字节都没改：复核必须用同一套平台口径，否则会把 con.md 重新算进来/踢出去
+			await expect(assertDeepDreamCorpusUnchanged(corpus)).resolves.toBeUndefined();
+		} finally {
+			await removeReservedNameFixture(projectDir, "con.md");
+		}
 	});
 
 	it("新增 entry 后失败", async () => {
