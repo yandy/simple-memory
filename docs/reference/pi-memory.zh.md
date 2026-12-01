@@ -16,6 +16,12 @@
   "lock": { "timeoutMs": 5000, "snapshotKeep": 5 },
   "defaults": { "model": "provider/model-id", "sessionPersistence": { "enabled": false } },
   "dream": { "nudgeAfterSessions": 5, "nudgeAfterHours": 24, "thinkLevel": "high" },
+  "deepDream": {
+    "model": "provider/model-id",
+    "thinkLevel": "high",
+    "maxCorpusBytes": 240000,
+    "sessionPersistence": { "enabled": false }
+  },
   "sessionSearch": { "maxSessions": 10, "maxMatches": 5 },
   "autoSurfacing": {
     "enabled": true,
@@ -44,7 +50,7 @@
 }
 ```
 
-> 每个 `model` 值都必须能在你的 registry 里解析 —— 没有默认值。缺失或解析不出的模型会让 `session_start` 报配置错误并且什么都不初始化。详见[模型配置](#模型配置)。
+> 每个 `model` 值都必须能在你的 registry 里解析 —— 没有默认值。缺失或解析不出的模型会让 `session_start` 报配置错误并且什么都不初始化（`deepDream` 是唯一的例外：它只在 `/deep-dream` 运行时校验）。详见[模型配置](#模型配置)。
 
 | 键 | 默认值 | 说明 |
 |-----|---------|------|
@@ -63,6 +69,10 @@
 | `dream.model` | — | dream 用的模型（`"provider/id"`）。回退 `defaults.model`；没有 `defaults.model` 时必填（必须可解析，不回退父会话模型） |
 | `dream.thinkLevel` | `"high"` | dream 的思考强度：`off` / `minimal` / `low` / `medium` / `high` / `xhigh` |
 | `dream.sessionPersistence.*` | 继承 `defaults` | 把 dream 会话落盘（调试/审计用） |
+| `deepDream.model` | — | `/deep-dream` 两轮分析用的模型（`"provider/id"`）。回退 `defaults.model`；**只在命令边界按需校验**，缺失不影响会话启动 |
+| `deepDream.thinkLevel` | `"high"` | 两轮分析的思考强度 |
+| `deepDream.maxCorpusBytes` | `240000` | 完整语料序列化后的 UTF-8 字节预算；超出即拒绝运行，不截断（语义见 [memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)） |
+| `deepDream.sessionPersistence.*` | 继承 `defaults` | 把 `/deep-dream` 的两轮分析会话落盘到 `<memoryDir>/deep-dream/sessions/`（调试/审计用） |
 | `sessionSearch.maxSessions` | `10` | `search scope=sessions` 扫描的最大会话数 |
 | `sessionSearch.maxMatches` | `5` | 历史检索返回的最大命中数 |
 | `autoSurfacing.enabled` | `true` | ⭐ 开启每回合的 entry 自动注入 |
@@ -238,6 +248,7 @@ session_shutdown
 | `dream` | **恒**需要 —— 每个会话启动时都校验 |
 | `extractMemories` | `extractMemories.enabled` 为真时 |
 | `autoSurfacing` | `autoSurfacing.enabled` 为真时 |
+| `deepDream` | 只有显式运行 `/deep-dream` 时按需校验 —— **不在**启动必需集合里 |
 
 `session_start` 会把每个必需模型拿到注册表里解析；只要有缺失或解析不出的，就**不初始化任何东西**：弹一条 error 通知 `pi-memory config error:` + 每个问题一行 `- <error>`，`/memory` 则报 `Memory: misconfigured` + `Dir: not initialized` + 同样的行。两条错误文案：
 
@@ -398,6 +409,30 @@ Sync: ready
 
 它碰不到文件：只有七个 `memory` action。完成时通知摘要，失败时通知 `Dream failed: …`。模型可用 `dream.model` 配置。
 
+### `/deep-dream`
+
+跨项目共性提炼，手动运行、没有参数：它只读本机记忆根下**所有项目**的完整 entry，跑两轮模型分析
+（跨项目综合 + 独立反向审核），把候选报告写进记忆根下的 `deep-dream/` 目录。源记忆全程只读，报告也不会
+自动进入任何项目、不参与注入或召回、不在同步范围内。
+
+1. 先校验 `deepDream` 模型（回退 `defaults.model`）—— 缺失或解析不出时只让这条命令报错（`Deep dream
+   unavailable — check memory.json:` 加每行一条 `- <error>`），会话启动与其余记忆功能不受影响。已有一次
+   运行在跑时直接报 `Deep dream is already running.`，不会第二次弹确认框。
+2. 确认框是唯一的隐私披露点：`Analyze all project memories under <memoryDir> with <model>; full entry
+   contents are sent to that model; source memories remain read-only`。拒绝、确认框抛错、或确认期间
+   会话已被换掉，都不启动。
+3. 后台跑两轮（每轮 600s 量级）并显示状态行 `Analyzing project memories...`。运行期间换会话、`/new`、
+   切换、`fork`、`reload` 以及 `session_shutdown` 都会取消它。
+4. 结束通知给候选数、实际分析的项目与 entry 数以及报告路径：`Deep dream: <N> candidates from <P>
+   projects, <E> entries. Report: <path>`；零候选是**正常结果**：`Deep dream: no candidates cleared the
+   cross-project evidence bar; analyzed <P> projects, <E> entries. Report: <path>`；失败通知
+   `Deep dream failed: <message>`。
+
+把 `deepDream.sessionPersistence.enabled` 打开后，两轮分析各自是一个独立会话，落盘在
+`<memoryDir>/deep-dream/sessions/` —— 不会写进任何源项目目录，默认仍是内存会话。发现范围、语料预算、
+支持门槛、证据闸门、源变化失败与报告结构见
+[memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)。
+
 ## 文件布局
 
 磁盘格式、项目目录推导、锁与快照布局都由 [`@yandy0725/memory-core`](https://www.npmjs.com/package/@yandy0725/memory-core)（本包适配的、与 harness 无关的基础层）定义，细节见 [memory-core 参考](./memory-core.zh.md)；本节只说明 pi 把它们放在哪。
@@ -412,6 +447,9 @@ Sync: ready
       .lock  .backups/  .dream-meta.json
   local/
     home__yandy__workspace__scratch/   ← 非 git 目录 /home/yandy/workspace/scratch
+  deep-dream/
+    CANDIDATES.md          — `/deep-dream` 的候选报告（不在任何项目目录里，因此不参与同步）
+    sessions/              — 两轮分析的调试会话，仅在开启 deepDream.sessionPersistence 时出现
 ```
 
 目录名的推导规则：
@@ -446,6 +484,9 @@ pi-memory 在 Windows 上原生可用，不需要 WSL。
 | extract 写入了记忆 | `Extracted <N> memory.` / `Extracted <N> memories.` |
 | extract 失败 | `Extract failed: <message>` —— 每会话最多一次 |
 | `/dream` 结束 / 失败 | headless agent 的摘要 / `Dream failed: <message>` |
+| `/deep-dream` 结束 / 失败 | `Deep dream: … Report: <path>` / `Deep dream failed: <message>` |
+| `/deep-dream` 不可用（模型缺失或解析不出） | `Deep dream unavailable — check memory.json:` + 每行一条 `- <error>` |
+| `/deep-dream` 记忆层未初始化 | `Memory not initialized.` / `Memory not initialized — <first config error>; run /memory for details` |
 | 同步因环境降级（`sync.enabled` 为真但不是 git 项目） | `pi-memory sync notice:` + `Memory sync v1 only supports git projects; sync is disabled for this session.`（info 级，不是错误） |
 | 启动时或手动命令同步失败 | `pi-memory sync error:` + 每行一条 `- <error>` / `Memory sync pull failed: <reason>` / `Memory sync push failed: …` / `Memory sync remote failed: …` / `Memory sync status failed: …` |
 | 手动同步命令成功 | `Memory sync pull:` / `Memory sync push:` / `Memory sync remote: <url>`，后面跟该轮的拉取 / 推送 / 冲突 / 拒收清单 |

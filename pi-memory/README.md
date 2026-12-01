@@ -43,6 +43,9 @@ initialise nothing.
 - **Automatic extraction** (off by default) — after each turn a sub-session picks out what is worth
   remembering and writes it through the same tool.
 - **`/dream`** — a headless tidy-up: merge duplicates, resolve contradictions, rebuild the index.
+- **`/deep-dream`** — manual cross-project pass: reads the memory of every project (full entry bodies go
+  to the configured model), never modifies the sources, and writes a candidate report you copy into your
+  global `AGENTS.md` yourself. See the [reference](https://github.com/yandy/simple-memory/blob/main/docs/reference/pi-memory.zh.md#deep-dream).
 - **Cross-device sync** (on by default) — push this project's memory to a git remote and share it with
   another machine working on the same repository (see below).
 - Runs natively on Windows; no WSL needed.
@@ -82,6 +85,7 @@ Full semantics: [cross-device sync](https://github.com/yandy/simple-memory/blob/
 | `/memory unlock` | Clear a `.lock` left behind by a crash |
 | `/memory sync [status\|pull\|push\|remote <url>\|unlock]` | Sync status and manual convergence |
 | `/dream` | Tidy the memory (confirms first, then snapshots the whole directory) |
+| `/deep-dream` | Analyze every project's memory into a candidate report (confirms first; sources stay read-only) |
 
 Full tool and argument reference: [tool reference](https://github.com/yandy/simple-memory/blob/main/docs/reference/pi-memory.zh.md#工具参考).
 

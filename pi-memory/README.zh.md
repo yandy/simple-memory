@@ -39,6 +39,8 @@ pi install npm:@yandy0725/pi-memory
 - **自动浮现** —— 每轮用一次轻量侧查询挑出相关记忆，把正文注入 `<relevant_memories>`。
 - **自动提取**（默认关闭）—— 每轮结束后由子会话挑出值得长期记住的内容写进记忆。
 - **`/dream`** —— headless 整理：合并重复、消解矛盾、重建索引。
+- **`/deep-dream`** —— 手动的跨项目提炼：读取所有项目的记忆（完整正文会发给配置的模型），绝不改动源记忆，
+  把候选报告留给你自己复制进全局 `AGENTS.md`。见[参考](https://github.com/yandy/simple-memory/blob/main/docs/reference/pi-memory.zh.md#deep-dream)。
 - **跨设备同步**（默认启用）—— 把当前项目的记忆推进一个 git 远端，另一台机器打开同一仓库时共用（见下）。
 - Windows 原生可用，不需要 WSL。
 
@@ -71,6 +73,7 @@ pi install npm:@yandy0725/pi-memory
 | `/memory unlock` | 清除崩溃遗留的 `.lock` |
 | `/memory sync [status\|pull\|push\|remote <url>\|unlock]` | 同步状态与手动收敛 |
 | `/dream` | 整理记忆（先确认，再对整目录拍快照） |
+| `/deep-dream` | 提炼所有项目的共性成候选报告（先确认；源记忆只读） |
 
 工具与参数的完整说明见[工具参考](https://github.com/yandy/simple-memory/blob/main/docs/reference/pi-memory.zh.md#工具参考)。
 

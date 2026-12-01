@@ -47,6 +47,8 @@ dsh plugin --profile web add file:/abs/path/to/dsh-memory
 - 每轮自动召回
 - 每轮自动提取（`extractMemories.enabled` 默认关闭）
 - `/dream` 整理
+- `/deep-dream` 跨项目候选报告 —— 读取所有项目的记忆（完整正文会发给配置的模型），绝不改动源记忆，
+  报告留给你自己复制进全局 `AGENTS.md`。见[参考](https://github.com/yandy/simple-memory/blob/main/docs/reference/dsh-memory.zh.md#deep-dream跨项目共性提炼)。
 - **跨设备同步**（默认启用）—— 把当前项目的记忆推进一个 git 远端，另一台机器打开同一仓库时共用（见下）
 
 ## 跨设备同步（默认启用）
@@ -84,6 +86,8 @@ dsh plugin --profile web add file:/abs/path/to/dsh-memory
 - 没有轮数硬上限，`maxTurns` 是尽力而为；超时才是硬打断。
 - `/dream` 立刻返回「已开始」，不等它跑完，也没有确认框 —— 摘要写进宿主日志。
 - 没有「该整理了」的 nudge，只有你显式 `/dream`。
+- `/deep-dream` 立刻返回「已开始」，两轮都是独立的零工具请求：没有 worker，也没有调试子会话，所以
+  `deepDream.sessionPersistence` 在这一侧不写任何文件。
 - extract 的 prompt 里没有 AGENTS.md 块（dsh 那边是不透明文本，切不出来）。
 - 索引不冻结：dsh 每一步都重新装配 system prompt，索引是一份异步刷新的快照。同步会在一次会话的
   **第一次**快照刷新**之前**跑完，所以启动拉取的结果在第一份 `memory_index` 里就看得见。

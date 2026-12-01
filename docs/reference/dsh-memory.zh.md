@@ -32,6 +32,10 @@ extract 与 dream 都靠**子会话**跑（dsh 里唯一能跑工具循环的机
    由此还有一处语义分叉：pi 在「有工具结果但 run 随即结束」的轮仍会持久化召回，dsh 因为没有下一个
    `pre-step` 会把它作废（见 [pi-memory 参考](./pi-memory.zh.md#自动浮现)）。
 
+8. **`/deep-dream` 共用 core 的双轮逻辑，但没有落盘会话。** 两轮各自是一次零工具 `llm.stream()`
+   请求，既不建 worker，也没有调试转录，所以 pi 的 `deepDream.sessionPersistence` 在 dsh 侧不产生任何
+   文件（配置层照旧接受这个键）。
+
 除此之外，`dream` / `extractMemories` 两个配置子树与 pi 的 `memory.json` 逐字同名，可以照抄；
 它们的 `model` / `thinkLevel` / 预算值全部由 core 自己消费，本适配层一个都不读（除了 `/memory` 的
 展示与 `/dream` 的发起前检查）。
@@ -106,10 +110,14 @@ dsh plugin --profile web remove @yandy0725/dsh-memory
     dream:
       model: "deepseek-official/deepseek-pro"
       thinkLevel: "high"
+    # 只在你敲 /deep-dream 时才跑（两轮零工具模型请求）
+    deepDream:
+      model: "deepseek-official/deepseek-pro"
+      thinkLevel: "high"
 ```
 
 键名与 `memory-core` 的 `MemoryConfig` **逐字相同**（`defaults` / `memoryDir` / `memIndex*` /
-`lock` / `sessionSearch` / `autoSurfacing` / `extractMemories` / `dream`），所以 pi 的 `memory.json`
+`lock` / `sessionSearch` / `autoSurfacing` / `extractMemories` / `dream` / `deepDream`），所以 pi 的 `memory.json`
 与 dsh 的行 config 可以照抄。白名单之外的键**不会被静默丢弃**：它们会收集成 `Config: N warning(s)`
 由 `/memory` 打印，让你看见「拼错的键没生效」。
 
@@ -256,17 +264,45 @@ model id 自己含斜杠也没问题（如 `megcore/qwen/qwen3.8-max` → `provi
 **缺模型或模型不可解析时，降级而不是关掉记忆**：只有拿不到模型的那一个模块被关闭，`memory_index`
 段与 `memory` 工具照常可用；降级原因显示在 `/memory` 的 `Modules:` 行（`autoSurfacing=off(<原因>)`）。
 
-三个任务各自的模型需求：
+四个任务各自的模型需求：
 
 - `autoSurfacing`：**启动期**就用宿主的 `resolveCallConfig` 探测一次，不可用只关掉召回。
 - `extractMemories`：默认关闭（每轮都跑一次模型调用，代价要你显式承担）。开了但没配模型时，每一轮
   的抽取会以一条「extract failed」写进宿主日志 —— 它不阻塞对话。
 - `dream`：没有包级开关，只有你敲 `/dream` 才跑。缺模型时**命令结果**里就报
   「set dream.model (or defaults.model)」，不会起个子会话再在后台失败。
+- `deepDream`：手动任务，只有你敲 `/deep-dream` 才跑。模型取 `deepDream.model`（回退
+  `defaults.model`），且必须是 `"<provider>/<model>"`；缺失或写法不对时在**命令结果**里就地报错，
+  不起请求、不降级记忆层，也不进启动期的模型校验。
 
 `thinkLevel` 会原样当宿主的 `reasoningEffort` 透传（core 的默认值是 `"off"`）。若某条宿主路线的
 model info 不带 `reasoning` 块，宿主会以 `UNSUPPORTED_REASONING_EFFORT` 拒绝 —— 这时 `Modules:` 行的
 原因会点名 `thinkLevel`（而不是 `model`）：要改的是档位，模型本身可能根本没毛病。
+
+## deep-dream：跨项目共性提炼
+
+`/deep-dream` 是手动命令，只读本机记忆根下**所有项目**的完整 entry，跑两轮模型分析（跨项目综合 +
+独立反向审核），把候选报告写进记忆根下的 `deep-dream/` 目录（唯一报告路径与结构见
+[memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)）。命令**立刻返回「已开始」**，
+摘要与失败写进宿主日志（与 `/dream` 同款：没有确认通道，也不 await 整轮）。
+
+- 回执就是唯一的隐私披露点：`Deep dream started: analyzing every project under <root> with <model>;
+  full entry contents are sent to that model and source memories are read-only. The candidate report is
+  written under that root and the summary is in the host log.` —— 它点名记忆根、生效模型与外发内容；
+  显式敲这条命令就是这次全量分析的授权。
+- 两轮都是**独立的零工具请求**（`builtinTools: none` + `memoryTool: null`，各走一次 `llm.stream()`），
+  没有子会话：**不建 worker、也没有调试转录**，`deepDream.sessionPersistence` 被接受但不生效，不会产生
+  `<memoryDir>/deep-dream/sessions/`。
+- 完成日志 `simple-memory: deep-dream finished: <N> candidates from <P> projects, <E> entries. Report:
+  <path>`（零候选写 `no candidates cleared the cross-project evidence bar…`）；失败日志
+  `simple-memory: deep-dream failed: <message>`。
+- 宿主的取消信号一直传到 core 的每一轮请求与发布前检查：取消、失败或源语料变化都不会留下半份报告，
+  上一份报告保持原样。
+- 缺模型 / 模型写法不对在**命令结果**里报（点名 `deepDream.model` 与插件行 config），不会先把整轮跑起来
+  再在后台失败。
+
+发现范围、语料预算、证据门槛、源变化失败与报告结构见
+[memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)。
 
 ## search scope=sessions
 
@@ -324,6 +360,9 @@ CI 用 `grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"` 守这条（`.
 出现且写入落盘；extract 与 `/dream` 端到端可用（子会话工具面分别是 5 / 7 个 action）；`/memory` 与
 `/dream` 注册成功。
 
+`/deep-dream` 目前**只有单元测试**覆盖（命令、零工具路由与配置接受性）；真实模型的两轮分析尚未在真机上
+验收。
+
 跨设备同步目前**只有单元测试**覆盖（本地 bare 仓库、无网络无凭据）。真实托管远端的手动验收清单见
 [sync-e2e.md](../guides/sync-e2e.md)；走完之前，dsh 上的同步按**未验证**对待。
 
@@ -338,7 +377,8 @@ CI 用 `grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"` 守这条（`.
 能力面不同不能共用），每轮只往里 `followup` 一条消息并等它的 `turn/end`。代价与门禁：
 
 - 只有 `extractMemories.enabled` 为真才建 extract worker；只有用户显式写了 `dream` 键才建 dream
-  worker。默认（两者都没开）**零额外子会话**。
+  worker。默认（两者都没开）**零额外子会话**。只写了 `deepDream` 键同样不建 worker —— 它的两轮都是
+  零工具请求，没有子会话可建。
 - 建了 worker 的会话会多出一条**空的**子会话记录（只有 followup 之后才会有轮次内容）。
 
 ## 一次性宿主里的限制
