@@ -188,9 +188,12 @@ describe("index wiring — deep-dream", () => {
 
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(notify.mock.calls[0][1]).toBe("error");
+		// 整段错误必须自带来源：unresolvable 那条（见下一个用例）本身不点文件名，
+		// 只靠拼在每条错误里的文件名会让用户拿到一条不知去哪改的通知。
 		expect(notify.mock.calls[0][0]).toBe(
-			'Deep dream unavailable:\n- no model for deepDream — set "deepDream.model" or "defaults.model" in memory.json',
+			'Deep dream unavailable — check memory.json:\n- no model for deepDream — set "deepDream.model" or "defaults.model" in memory.json',
 		);
+		expect(notify.mock.calls[0][0]).toContain("memory.json");
 		expect(confirm).not.toHaveBeenCalled();
 		expect(setStatus).not.toHaveBeenCalled();
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
@@ -216,9 +219,11 @@ describe("index wiring — deep-dream", () => {
 		);
 
 		expect(notify).toHaveBeenCalledWith(
-			'Deep dream unavailable:\n- model "nope/nope" for deepDream is not resolvable (unknown id or missing credentials)',
+			'Deep dream unavailable — check memory.json:\n- model "nope/nope" for deepDream is not resolvable (unknown id or missing credentials)',
 			"error",
 		);
+		// 这一条是来源缺失的原始受害者：核心错误只说“不可解析”，配置文件只能由适配层点明。
+		expect(notify.mock.calls[0][0]).toContain("memory.json");
 		expect(confirm).not.toHaveBeenCalled();
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
 	});
@@ -365,6 +370,39 @@ describe("index wiring — deep-dream", () => {
 		resolveConfirm?.(true);
 		await pending;
 
+		expect(runDeepDreamMock).not.toHaveBeenCalled();
+		expect(setStatus).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
+	// 宿主 dispose 之后 `ui.confirm()` 可能永远不 settle。只等它就等于把命令处理器连同它捕获的
+	// 整代运行时（store / cwd / 模型）永久挂在内存里 —— 取消必须结束这段等待。
+	it("a new session ends a confirmation that never settles", async () => {
+		const confirm = vi.fn(() => new Promise<boolean>(() => {}));
+		const notify = vi.fn();
+		const setStatus = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		let done = false;
+		const caught = await captureUnhandledRejections(async () => {
+			const pending = commands["deep-dream"]
+				.handler("", uiCtx({ hasUI: true, ui: { notify, confirm, setStatus } }))
+				.then(() => {
+					done = true;
+				});
+			await flush();
+			expect(done).toBe(false);
+
+			await handlers["session_start"][0]({}, s.uiCtx());
+
+			await waitFor(() => done, "deep-dream handler to end after session reset");
+			await pending;
+		});
+
+		expect(caught).toEqual([]);
+		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
 		expect(setStatus).not.toHaveBeenCalled();
 		expect(notify).not.toHaveBeenCalled();

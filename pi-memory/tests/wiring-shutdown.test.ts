@@ -102,6 +102,36 @@ describe("index wiring — session_shutdown", () => {
 		expect(notify).toHaveBeenCalledWith("Deep dream failed: aborted at shutdown", "error");
 	});
 
+	// 与换代共享同一个取消口：退出后 `ui.confirm()` 永不 settle 时，处理器不能留在内存里。
+	it("session_shutdown ends a deep-dream confirmation that never settles", async () => {
+		const confirm = vi.fn(() => new Promise<boolean>(() => {}));
+		const notify = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		let done = false;
+		const caught = await captureUnhandledRejections(async () => {
+			const pending = commands["deep-dream"]
+				.handler("", s.uiCtx({ hasUI: true, ui: { notify, confirm, setStatus: vi.fn() } }))
+				.then(() => {
+					done = true;
+				});
+			await flush();
+			expect(done).toBe(false);
+
+			await handlers["session_shutdown"][0]({ type: "session_shutdown", reason: "quit" }, s.uiCtx());
+
+			await waitFor(() => done, "deep-dream handler to end after shutdown");
+			await pending;
+		});
+
+		expect(caught).toEqual([]);
+		expect(confirm).toHaveBeenCalledTimes(1);
+		expect(runDeepDreamMock).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
 	// 取消不是「不等」：还在收尾的那一份仍然进 `inFlight` 账本，shutdown 有界等它
 	// （否则原子发布的 tmp 文件会在进程退出时被截在半个状态）。
 	it("session_shutdown waits for a deep-dream run that ignores the abort and keeps settling", async () => {

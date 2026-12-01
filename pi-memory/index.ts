@@ -126,11 +126,36 @@ function setStatusSafe(ui: ExtensionUIContext | undefined, key: string, text: st
 /**
  * 确认框：任何异常（已 dispose 的 ctx / 无 UI 的后台执行）都等于「用户没有同意」。
  * 返回非 `true` 的值同样按「没有同意」处理（不回退成乐观值）。
+ *
+ * 传了 `signal` 时，等待与取消**竞争**：宿主 dispose 之后 `ui.confirm()` 可能永远不 settle，
+ * 只等它就会把命令处理器连同它捕获的整代运行时（store / cwd / 模型）无限期留在内存里。
+ * 取消按「没有同意」返回；`confirm` 的结局（即使晚到）也始终有人接住，不会变成未处理 rejection；
+ * 监听器在 `finally` 摘掉 —— signal 只活到本次命令结束，不该攒下过期的确认等待。
  */
-async function confirmSafe(ui: ExtensionUIContext | undefined, title: string, message: string): Promise<boolean> {
+async function confirmSafe(
+	ui: ExtensionUIContext | undefined,
+	title: string,
+	message: string,
+	signal?: AbortSignal,
+): Promise<boolean> {
 	if (!ui) return false;
+	if (signal?.aborted) return false;
 	try {
-		return (await ui.confirm(title, message)) === true;
+		if (!signal) return (await ui.confirm(title, message)) === true;
+		// 执行器是同步跑的：监听器在第一个 await 之前就挂好，之后不存在「取消已经发生却没人接」的窗口。
+		let onAbort: (() => void) | undefined;
+		try {
+			return await new Promise<boolean>((resolve) => {
+				onAbort = () => resolve(false);
+				signal.addEventListener("abort", onAbort, { once: true });
+				void ui.confirm(title, message).then(
+					(value) => resolve(value === true),
+					() => resolve(false),
+				);
+			});
+		} finally {
+			if (onAbort) signal.removeEventListener("abort", onAbort);
+		}
 	} catch {
 		return false;
 	}
@@ -1432,7 +1457,13 @@ export default function (pi: ExtensionAPI) {
 				{ configSource: PI_CONFIG_SOURCE },
 			);
 			if (modelErrors.length > 0) {
-				notifySafe(ui, `Deep dream unavailable:\n${modelErrors.map((error) => `- ${error}`).join("\n")}`, "error");
+				// core 只在 missing-model 那条里点配置文件；unresolvable 那条只说“不可解析”。删掉 / 改名
+				// 一个模型后用户拿到的就是后者，所以**整段错误**都自带来源（core 保持中立，不改）。
+				notifySafe(
+					ui,
+					`Deep dream unavailable — check ${PI_CONFIG_SOURCE}:\n${modelErrors.map((error) => `- ${error}`).join("\n")}`,
+					"error",
+				);
 				return;
 			}
 			// 校验已排除 `undefined`；`??` 只是给类型收窄的兜底，实际不会取到。
@@ -1446,6 +1477,8 @@ export default function (pi: ExtensionAPI) {
 				ui,
 				"Deep dream",
 				`Analyze all project memories under ${root} with ${model}; full entry contents are sent to that model; source memories remain read-only`,
+				// 等待与取消竞争：宿主 dispose 后确认框可能永不 settle，gate / 闭包不能跟着一起悬住。
+				controller.signal,
 			);
 			if (!confirmed || controller.signal.aborted || deepDreamController !== controller) {
 				if (deepDreamController === controller) deepDreamController = null;
