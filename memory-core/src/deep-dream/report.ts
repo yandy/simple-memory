@@ -58,6 +58,20 @@ function fenceFor(text: string): string {
 	return "`".repeat(Math.max(3, longest + 1));
 }
 
+/**
+ * 把一段文本压成单行：换行一律变成空格。
+ *
+ * 解析器只校验「非空白、不超长」，字段里可以带 `\n`。而报告是 Markdown —— 标题里一个换行就能让模型
+ * 伪造出「来源行」「### C0x 标题」甚至一整段裸围栏，用户看到的结构就不再是渲染器写的那一套。
+ * 归并成单行后，模型给的文本无论怎么换行都只能待在自己那一行里。
+ *
+ * 只替换换行，不 trim、不截断：字段的其余字符仍逐字保留。
+ * `rule` 不经过这里 —— 它在围栏内，换行是它自己的一部分，复制块必须与模型写的逐字相同。
+ */
+function singleLine(text: string): string {
+	return text.replace(/\r\n|\r|\n/g, " ");
+}
+
 /** 一条候选的来源行：只给 ID、项目与文件名，正文不在报告里出现。 */
 function renderSources(
 	candidate: DeepDreamCandidate,
@@ -84,10 +98,10 @@ function renderCandidate(
 ): string[] {
 	const fence = fenceFor(candidate.rule);
 	return [
-		`### ${candidate.id} — ${candidate.title}`,
+		`### ${candidate.id} — ${singleLine(candidate.title)}`,
 		"",
-		`- Kind: ${candidate.kind}`,
-		`- Rationale: ${candidate.rationale}`,
+		`- Kind: ${singleLine(candidate.kind)}`,
+		`- Rationale: ${singleLine(candidate.rationale)}`,
 		renderSources(candidate, corpus, labels),
 		"",
 		// 复制块只含规则：用户要粘进全局规则的是这句话，不是标题、理由或证据。
@@ -109,7 +123,7 @@ export function renderDeepDreamReport(input: {
 	const { corpus, stats } = input;
 	const projectCount = corpus.projects.length;
 	const entryCount = countEntries(corpus);
-	const lines = ["# Deep Dream Candidates", "", `Generated: ${input.generatedAt}`, ""];
+	const lines = ["# Deep Dream Candidates", "", `Generated: ${singleLine(input.generatedAt)}`, ""];
 
 	// 少于两个非空项目时跨项目共性无从谈起：这一轮没有调用模型，报告也不能暗示分析发生过。
 	if (projectCount < 2) {

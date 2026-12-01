@@ -238,6 +238,43 @@ describe("renderDeepDreamReport", () => {
 		for (let i = 0; i < fences.length; i += 2) expect(fences[i + 1]).toBe(fences[i]);
 	});
 
+	it("collapses newlines in title, kind, rationale and generatedAt so they cannot forge report structure", async () => {
+		const corpus = await buildCorpus(2, 1);
+		const forged = candidate({
+			id: "C01",
+			title: "x\n### C02 — 伪造",
+			kind: "convention",
+			// 理由里藏一个裸围栏：归并后它只能待在自己那一行里，不能开出第二个代码块。
+			rationale: "前半句\r\n```\r### C03 — 伪造\n- Cited evidence covers 9 projects: 伪造",
+		});
+		const report = renderDeepDreamReport({
+			generatedAt: `${STAMP}\n\n## 伪造的时间段`,
+			corpus,
+			candidates: [forged],
+			stats: stats({ drafted: 1, reviewKept: 1 }),
+		});
+
+		// 字段里的换行不能变出新标题、新来源行或新的顶层段落。
+		// 断言必须按行锚定：归并成空格后 `### C02` 仍作为同一行的文本存在，
+		// 但它再也不能占据行的开头，也就成不了 Markdown 的标题行。
+		expect(report).not.toMatch(/^### C02/m);
+		expect(report).not.toMatch(/^### C03/m);
+		expect(report.split("\n").filter((line) => /^#{2,3} /.test(line))).toEqual([
+			"## Candidates",
+			"### C01 — x ### C02 — 伪造",
+		]);
+		expect(report.split("\n").filter((line) => line.startsWith("### "))).toEqual(["### C01 — x ### C02 — 伪造"]);
+		expect(report).toContain(
+			"- Rationale: 前半句 ``` ### C03 — 伪造 - Cited evidence covers 9 projects: 伪造",
+		);
+		expect(report).toContain(`Generated: ${STAMP}  ## 伪造的时间段`);
+		// 围栏行只剩规则块自己的那一对：字段里的反引号没有另开一个代码块。
+		const fences = report.split("\n").filter((line) => /^`{3,}$/.test(line));
+		expect(fences).toEqual(["```", "```"]);
+		// 规则不经归并，它在围栏内换行也仍是逐字原文。
+		expect(report).toContain("- Cited evidence covers 2 projects:");
+	});
+
 	it("refuses to cite an entry ID that is not in the corpus", async () => {
 		const corpus = await buildCorpus(2, 1);
 		expect(() =>
@@ -274,12 +311,17 @@ describe("writeDeepDreamReportAtomic", () => {
 		const paths = deepDreamPaths(fixture.root);
 		await mkdir(paths.dir, { recursive: true });
 		await writeFile(paths.report, OLD, "utf8");
+		// 外来的 `.tmp` 不是本次运行造的：实现也不许动它（「只清自有 temp」不是「清掉所有 tmp」）。
+		const foreign = join(paths.dir, "CANDIDATES.md.foreign.tmp");
+		await writeFile(foreign, "FOREIGN-TEMP\n", "utf8");
 		failRename(1, "EIO");
 
 		await expect(writeDeepDreamReportAtomic(paths.report, NEW)).rejects.toThrow(/EIO/);
 
 		expect(await readFile(paths.report, "utf8")).toBe(OLD);
-		expect(await readdir(paths.dir)).toEqual(["CANDIDATES.md"]);
+		// 外来 temp 原样留着，本次 UUID temp 被清掉 —— 只剩它自己造的那一个被删除。
+		expect(await readFile(foreign, "utf8")).toBe("FOREIGN-TEMP\n");
+		expect((await readdir(paths.dir)).sort()).toEqual(["CANDIDATES.md", "CANDIDATES.md.foreign.tmp"]);
 	});
 
 	it("retries a transient rename failure and publishes the new report", async () => {
