@@ -255,6 +255,27 @@ describe("/deep-dream — 发起之后", () => {
 		expect(report).toContain("Reviewed rule kept verbatim.");
 	});
 
+	it.each([
+		{ count: 0, scope: "0 projects, 0 entries" },
+		{ count: 1, scope: "1 project, 1 entry" },
+	])("logs an honest did-not-run summary for $scope", async ({ count, scope }) => {
+		await seedProjects(count);
+		const rig = makeDeps(makeRuntime(makeConfig()));
+
+		const result = await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
+
+		expect(result.kind).toBe("success");
+		await vi.waitFor(() => expect(rig.infos.join("\n")).toContain("Report:"), WAIT);
+		const logged = rig.infos.join("\n");
+		expect(logged).toContain(
+			`did not run; found ${scope}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${reportPath()}`,
+		);
+		expect(logged).not.toContain("analyzed");
+		expect(logged).not.toContain("evidence bar");
+		expect(rig.requests).toEqual([]);
+		expect(rig.warnings).toEqual([]);
+	});
+
 	it("ignores deepDream.sessionPersistence: no debug session directory is created", async () => {
 		await seedProjects(3);
 		const rig = makeDeps(

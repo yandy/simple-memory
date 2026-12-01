@@ -552,6 +552,9 @@ export function createDreamCommand(deps: DreamCommandDeps): CommandDefinitionLik
 function deepDreamSummary(result: DeepDreamResult): string {
 	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
 	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	if (result.projectCount < 2) {
+		return `did not run; found ${projects}, ${entries}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${result.reportPath}`;
+	}
 	if (result.candidateCount === 0) {
 		return `no candidates cleared the cross-project evidence bar; analyzed ${projects}, ${entries}. Report: ${result.reportPath}`;
 	}

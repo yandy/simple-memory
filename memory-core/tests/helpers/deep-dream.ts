@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { serializeEntryFile, type EntryMeta } from "../../src/store/entry-file.js";
+import { withFsRetry } from "../../src/store/fs-retry.js";
 import type { ProjectKind } from "../../src/store/paths.js";
 
 /**
@@ -19,7 +20,8 @@ export interface DeepDreamFixture {
 
 export async function createDeepDreamFixture(): Promise<DeepDreamFixture> {
 	const root = await mkdtemp(join(tmpdir(), "am-deep-dream-"));
-	return { root, cleanup: () => rm(root, { recursive: true, force: true }) };
+	// 所有调用方共用 Windows 瞬时占用重试；保留名文件仍由调用方在 cleanup 之前先删除。
+	return { root, cleanup: () => withFsRetry(() => rm(root, { recursive: true, force: true })) };
 }
 
 /** 一条 entry 的默认 frontmatter；用例只覆盖自己关心的字段。 */

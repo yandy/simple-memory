@@ -166,7 +166,12 @@ async function confirmSafe(
  * 零候选是**正常结果**（没有合格共性时正确输出就是零条），所以措辞不说「失败」。
  */
 function deepDreamSummary(result: DeepDreamResult): string {
-	const scope = `${result.projectCount} projects, ${result.entryCount} entries`;
+	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
+	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	const scope = `${projects}, ${entries}`;
+	if (result.projectCount < 2) {
+		return `Deep dream: did not run; found ${scope}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${result.reportPath}`;
+	}
 	if (result.candidateCount === 0) {
 		return `Deep dream: no candidates cleared the cross-project evidence bar; analyzed ${scope}. Report: ${result.reportPath}`;
 	}
@@ -1452,7 +1457,9 @@ export default function (pi: ExtensionAPI) {
 			// `modelConfigErrors(cfg, resolve)` 仍然只管三个自动任务。
 			const modelErrors = modelConfigErrors(
 				activeConfig,
-				(value) => resolveModel(value, modelRegistry) !== undefined,
+				// JSON 不保证静态类型：非字符串与纯空白都走同一条带来源的配置错误，绝不进 resolver。
+				(value) =>
+					typeof value === "string" && value.trim().length > 0 && resolveModel(value, modelRegistry) !== undefined,
 				["deepDream"],
 				{ configSource: PI_CONFIG_SOURCE },
 			);

@@ -294,7 +294,8 @@ model info 不带 `reasoning` 块，宿主会以 `UNSUPPORTED_REASONING_EFFORT` 
   没有子会话：**不建 worker、也没有调试转录**，`deepDream.sessionPersistence` 被接受但不生效，不会产生
   `<memoryDir>/deep-dream/sessions/`。
 - 完成日志 `simple-memory: deep-dream finished: <N> candidates from <P> projects, <E> entries. Report:
-  <path>`（零候选写 `no candidates cleared the cross-project evidence bar…`）；失败日志
+  <path>`（零候选写 `no candidates cleared the cross-project evidence bar…`）。少于两个非空项目时没有
+  运行模型，日志明确写 `did not run`、实际项目/entry 数与至少需要两个项目，不声称做过证据分析；失败日志
   `simple-memory: deep-dream failed: <message>`。
 - 宿主的取消信号一直传到 core 的每一轮请求与发布前检查：取消、失败或源语料变化都不会留下半份报告，
   上一份报告保持原样。

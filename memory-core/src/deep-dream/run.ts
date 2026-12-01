@@ -159,7 +159,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 			candidates,
 			stats,
 		});
-		await writeDeepDreamReportAtomic(paths.report, report);
+		await writeDeepDreamReportAtomic(paths.report, report, ctx.signal);
 
 		return {
 			reportPath: paths.report,

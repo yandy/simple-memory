@@ -166,6 +166,17 @@ describe("review prompt: the independent adversarial round", () => {
 		expect(prompt).toContain("Dropping every candidate is a valid answer");
 	});
 
+	it("preserves C02 when C01 is dropped instead of renumbering the survivor", async () => {
+		const corpus = await buildCorpus(2);
+		const first = draftOf(corpus)[0];
+		const draft = [first, { ...first, id: "C02", title: "第二条独立草案" }];
+		const prompt = buildDeepDreamReviewPrompt(corpus, draft);
+
+		expect(prompt).toContain("Preserve each surviving candidate's original `id` exactly; never renumber");
+		expect(prompt).toContain("If `C01` is dropped and `C02` survives, output `C02`, not `C01`");
+		expect(prompt).not.toContain("- `id` is `C01`, `C02`, … in output order");
+	});
+
 	it("tells the reviewer to keep, drop or tighten, and to look for every disqualifier", async () => {
 		const corpus = await buildCorpus(3);
 		const prompt = buildDeepDreamReviewPrompt(corpus, draftOf(corpus));

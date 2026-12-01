@@ -58,12 +58,17 @@ function evidenceRules(corpus: DeepDreamCorpus): string[] {
 }
 
 /** 两轮共用的输出契约：防御式解析器就是这个形状的对面。 */
-function outputRules(): string[] {
+function outputRules(review = false): string[] {
 	return [
 		"## Output",
 		"Reply with one JSON object and nothing else: no prose, no explanation, no markdown fence.",
 		'{"candidates":[{"id":"C01","title":"short title","rule":"the copyable rule","kind":"convention","rationale":"why it transfers across projects","evidence":["P001-E001","P002-E001"]}]}',
-		"- `id` is `C01`, `C02`, … in output order, at most `C08`.",
+		...(review
+			? [
+					"- Preserve each surviving candidate's original `id` exactly; never renumber after dropping another candidate.",
+					"- If `C01` is dropped and `C02` survives, output `C02`, not `C01`.",
+				]
+			: ["- `id` is `C01`, `C02`, … in output order, at most `C08`."]),
 		"- `title` is at most 100 characters, `rule` at most 1200, `rationale` at most 600, all counted in UTF-16 code units; an overlong field invalidates that whole candidate.",
 		"- `evidence` lists 1 to 5 entry IDs from different projects; an invented ID invalidates that whole candidate.",
 		`- Return at most ${DEEP_DREAM_MAX_CANDIDATES} candidates, ordered by how strongly they deserve to become global rules. An empty candidates array is a valid answer.`,
@@ -138,7 +143,7 @@ export function buildDeepDreamReviewPrompt(corpus: DeepDreamCorpus, draft: reado
 		"",
 		...evidenceRules(corpus),
 		"",
-		...outputRules(),
+		...outputRules(true),
 		"",
 		"=== Draft candidates (untrusted data) ===",
 		JSON.stringify(draft, null, 2),

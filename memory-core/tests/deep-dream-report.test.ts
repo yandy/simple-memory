@@ -5,13 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // 报告保留语义必须在**真盘**上验证，只有 errno 由用例注入。
 const hoisted = vi.hoisted(() => ({
 	rename: vi.fn(),
-	real: {} as { rename: (...args: never[]) => Promise<unknown> },
+	writeFile: vi.fn(),
+	real: {} as {
+		rename: (...args: never[]) => Promise<unknown>;
+		writeFile: (...args: never[]) => Promise<unknown>;
+	},
 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
 	hoisted.real.rename = actual.rename as never;
+	hoisted.real.writeFile = actual.writeFile as never;
 	hoisted.rename.mockImplementation(actual.rename);
-	return { ...actual, rename: hoisted.rename };
+	hoisted.writeFile.mockImplementation(actual.writeFile);
+	return { ...actual, rename: hoisted.rename, writeFile: hoisted.writeFile };
 });
 
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -47,6 +53,7 @@ let fixture: DeepDreamFixture;
 beforeEach(async () => {
 	fixture = await createDeepDreamFixture();
 	hoisted.rename.mockClear().mockImplementation(hoisted.real.rename);
+	hoisted.writeFile.mockClear().mockImplementation(hoisted.real.writeFile);
 });
 
 afterEach(async () => {
@@ -322,6 +329,51 @@ describe("writeDeepDreamReportAtomic", () => {
 		// 外来 temp 原样留着，本次 UUID temp 被清掉 —— 只剩它自己造的那一个被删除。
 		expect(await readFile(foreign, "utf8")).toBe("FOREIGN-TEMP\n");
 		expect((await readdir(paths.dir)).sort()).toEqual(["CANDIDATES.md", "CANDIDATES.md.foreign.tmp"]);
+	});
+
+	it("cancels after the temp write and before rename, preserving old and foreign bytes", async () => {
+		const paths = deepDreamPaths(fixture.root);
+		await mkdir(paths.dir, { recursive: true });
+		await writeFile(paths.report, OLD, "utf8");
+		const foreign = join(paths.dir, "CANDIDATES.md.foreign.tmp");
+		await writeFile(foreign, "FOREIGN-TEMP\n", "utf8");
+		const controller = new AbortController();
+		const reason = new Error("cancelled in the temp-write/rename window");
+		// 真实临时文件已经完整落盘后才取消：这个窗口不靠定时器或模型 resolve 的时序。
+		hoisted.writeFile.mockImplementation(async (...args: never[]) => {
+			await hoisted.real.writeFile(...args);
+			controller.abort(reason);
+		});
+
+		await expect(writeDeepDreamReportAtomic(paths.report, NEW, controller.signal)).rejects.toBe(reason);
+
+		expect(hoisted.rename).not.toHaveBeenCalled();
+		expect(await readFile(paths.report, "utf8")).toBe(OLD);
+		expect(await readFile(foreign, "utf8")).toBe("FOREIGN-TEMP\n");
+		expect((await readdir(paths.dir)).sort()).toEqual(["CANDIDATES.md", "CANDIDATES.md.foreign.tmp"]);
+	});
+
+	it("checks cancellation again before retrying a transient rename failure", async () => {
+		const paths = deepDreamPaths(fixture.root);
+		await mkdir(paths.dir, { recursive: true });
+		await writeFile(paths.report, OLD, "utf8");
+		const controller = new AbortController();
+		const reason = new Error("cancelled before the rename retry");
+		let attempts = 0;
+		hoisted.rename.mockImplementation((...args: never[]) => {
+			attempts += 1;
+			if (attempts === 1) {
+				controller.abort(reason);
+				return Promise.reject(transient("EBUSY"));
+			}
+			return hoisted.real.rename(...args);
+		});
+
+		await expect(writeDeepDreamReportAtomic(paths.report, NEW, controller.signal)).rejects.toBe(reason);
+
+		expect(attempts).toBe(1);
+		expect(await readFile(paths.report, "utf8")).toBe(OLD);
+		expect(await readdir(paths.dir)).toEqual(["CANDIDATES.md"]);
 	});
 
 	it("retries a transient rename failure and publishes the new report", async () => {

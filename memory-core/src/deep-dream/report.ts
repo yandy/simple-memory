@@ -168,7 +168,11 @@ export function renderDeepDreamReport(input: {
  * 物理操作走 `withFsRetry`：Windows 上的杀软/索引器会用瞬时 `EPERM`/`EBUSY` 打断 rename，
  * 而这里重试的是发布本身，没有锁状态需要复原。
  */
-export async function writeDeepDreamReportAtomic(path: string, content: string): Promise<void> {
+export async function writeDeepDreamReportAtomic(
+	path: string,
+	content: string,
+	signal?: AbortSignal,
+): Promise<void> {
 	const dir = dirname(path);
 	// 临时名带随机 UUID，正常不会撞：不用 `wx` 是为了让重试直接重写同一个名字，
 	// 而不是在「第一次写到一半」之后被自己的 `EEXIST` 挡住（那会把真正的 errno 换成假冲突）。
@@ -176,7 +180,13 @@ export async function writeDeepDreamReportAtomic(path: string, content: string):
 	await withFsRetry(() => mkdir(dir, { recursive: true }));
 	try {
 		await withFsRetry(() => writeFile(temp, content, "utf8"));
-		await withFsRetry(() => rename(temp, path));
+		// rename 是唯一的发布线性化点：它之前的任何取消都只清本次临时文件，旧报告必须原样保留。
+		signal?.throwIfAborted();
+		await withFsRetry(async () => {
+			// 瞬时错误后的每次重试也是一次新的发布尝试，不能只在第一次 rename 前检查。
+			signal?.throwIfAborted();
+			await rename(temp, path);
+		});
 	} catch (error) {
 		// 清理是 best-effort：它自己的失败不能顶掉真正要报的错误。
 		await withFsRetry(() => rm(temp, { force: true })).catch(() => undefined);

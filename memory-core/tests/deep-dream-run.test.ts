@@ -11,7 +11,6 @@ import {
 	type IncompleteOutcome,
 	type MemoryConfig,
 	runDeepDream,
-	withFsRetry,
 } from "../src/index.js";
 import type { DeepDreamCandidate } from "../src/deep-dream/candidates.js";
 import { collectDeepDreamCorpus } from "../src/deep-dream/corpus.js";
@@ -92,7 +91,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	await withFsRetry(() => fixture.cleanup());
+	await fixture.cleanup();
 });
 
 async function buildProjects(count: number): Promise<void> {

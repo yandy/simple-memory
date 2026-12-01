@@ -67,6 +67,8 @@ const GRACE_TURNS = 1;
  * so pi-memory's own before_agent_start cannot recurse.
  */
 export async function runHeadlessAgent(opts: HeadlessAgentOpts): Promise<string> {
+	// 已取消的调用不进入任何异步初始化；loader/createSession 期间的取消则由创建后的检查接住。
+	opts.signal?.throwIfAborted();
 	// 模型必须显式配置且可解析：启动校验之外再挡一次（会话中途凭据被移除等），
 	// 结果是显式失败，而不是静默用父会话模型跑一个用户没选的模型。
 	const resolvedModel = resolveModel(opts.model, opts.modelRegistry);
@@ -128,35 +130,39 @@ export async function runHeadlessAgent(opts: HeadlessAgentOpts): Promise<string>
 	});
 
 	// 4. Forward abort signal after session exists (avoid listener leak if creation throws)
-	let session: AgentSession | undefined = created.session as AgentSession;
+	const session = created.session as AgentSession;
 	const onAbort = (): void => {
-		void session?.abort();
+		void session.abort();
 	};
-	opts.signal?.addEventListener("abort", onAbort, { once: true });
+	let unsubscribe: (() => void) | undefined;
 
-	// 5. Collect response text + enforce turn limits
-	let text = "";
-	let turnCount = 0;
-	let softLimitReached = false;
-	const unsubscribe = session.subscribe((event: AgentSessionEvent) => {
-		if (event.type === "message_start") {
-			text = "";
-		} else if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
-			text += event.assistantMessageEvent.delta;
-		} else if (event.type === "turn_end") {
-			turnCount++;
-			if (opts.maxTurns != null) {
-				if (!softLimitReached && turnCount >= opts.maxTurns) {
-					softLimitReached = true;
-					void session.steer("You have reached your turn limit. Finish now.");
-				} else if (softLimitReached && turnCount >= opts.maxTurns + GRACE_TURNS) {
-					void session.abort();
+	// 创建一旦成功，之后的所有路径都必须 dispose；尤其是初始化 await 期间已经取消、尚未 prompt 的路径。
+	try {
+		opts.signal?.throwIfAborted();
+		opts.signal?.addEventListener("abort", onAbort, { once: true });
+
+		// 5. Collect response text + enforce turn limits
+		let text = "";
+		let turnCount = 0;
+		let softLimitReached = false;
+		unsubscribe = session.subscribe((event: AgentSessionEvent) => {
+			if (event.type === "message_start") {
+				text = "";
+			} else if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
+				text += event.assistantMessageEvent.delta;
+			} else if (event.type === "turn_end") {
+				turnCount++;
+				if (opts.maxTurns != null) {
+					if (!softLimitReached && turnCount >= opts.maxTurns) {
+						softLimitReached = true;
+						void session.steer("You have reached your turn limit. Finish now.");
+					} else if (softLimitReached && turnCount >= opts.maxTurns + GRACE_TURNS) {
+						void session.abort();
+					}
 				}
 			}
-		}
-	});
+		});
 
-	try {
 		// 6. Drive prompt (with optional timeout)
 		const promptPromise = session.prompt(opts.task);
 		if (opts.timeoutMs != null) {
@@ -176,7 +182,7 @@ export async function runHeadlessAgent(opts: HeadlessAgentOpts): Promise<string>
 		return text || (session.getLastAssistantText() ?? "");
 	} finally {
 		opts.signal?.removeEventListener("abort", onAbort);
-		unsubscribe();
+		unsubscribe?.();
 		session.dispose();
 	}
 }

@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { mkdir, readdir as fsReaddir, open as fsOpen, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -162,6 +163,38 @@ describe("collectDeepDreamCorpus: 来源范围", () => {
 		]) {
 			expect(corpus.serialized).not.toContain(marker);
 		}
+	});
+
+	it("DT_UNKNOWN 的项目 Dirent 仍通过 lstat 识别并完整收集", async () => {
+		const project = await addDeepDreamProject(root, "git", "alpha");
+		await addDeepDreamEntry(project, "a.md", { body: "unknown-dirent-body" });
+		// NFS/FUSE 可以让所有类型谓词都返回 false；真实目录类型只能由候选路径自己的 lstat 决定。
+		const unknown = {
+			name: "alpha",
+			isSymbolicLink: () => false,
+			isDirectory: () => false,
+		} as unknown as Dirent;
+		readdirSpy.mockImplementationOnce(async () => [unknown]);
+
+		const corpus = await collect();
+
+		expect(corpus.projects.map((item) => item.label)).toEqual(["git/alpha"]);
+		expect(corpus.projects[0].entries[0].body).toBe("unknown-dirent-body");
+	});
+
+	it("候选项目的 lstat 读取失败会中止，而不是把项目当成空目录", async () => {
+		await mkdir(join(root, "git"), { recursive: true });
+		const vanished = {
+			name: "vanished",
+			isSymbolicLink: () => false,
+			isDirectory: () => true,
+		} as unknown as Dirent;
+		readdirSpy.mockImplementationOnce(async () => [vanished]);
+
+		const error = await rejection(collect());
+
+		expect(error.message).toContain("Cannot read deep-dream project git/vanished:");
+		expect(error.message).toContain("ENOENT");
 	});
 
 	it("按标签排序分配 P001… / E001…，编码过的目录名不反向解码", async () => {

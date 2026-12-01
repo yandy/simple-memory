@@ -61,7 +61,7 @@
 | `memIndexInjectMaxBytes` | `16384` | 注入口径：section 的最大字节数（优先丢最旧的行，截断标记在**开头**） |
 | `lock.timeoutMs` | `5000` | 单次原语等逻辑锁 / 等跨进程 `.lock` 的上限。同时也是 `session_shutdown` 等在途写入的上限 |
 | `lock.snapshotKeep` | `5` | `.backups/` 保留的回滚点数量（`migrate-` 前缀的目录永不裁剪） |
-| `defaults.model` | —（必需） | 三个子任务的共享模型。**没有默认值**：会执行的任务必须能解析出模型，否则启动失败（见[模型配置](#模型配置)）。per-task 覆盖它 |
+| `defaults.model` | —（必需） | 启动任务（dream / extract / 侧查询）的共享模型，也是 `/deep-dream` 的回退模型。**没有默认值**：启动时会执行的任务必须能解析出模型，否则启动失败；deep-dream 只在命令运行时校验（见[模型配置](#模型配置)）。per-task 覆盖它 |
 | `defaults.sessionPersistence.enabled` | `false` | 共享回退：headless 子会话（extract / dream / 侧查询）默认只在内存里跑 |
 | `defaults.sessionPersistence.sessionDir` | `<项目记忆目录>/sessions/` | headless 会话的自定义落盘目录 |
 | `dream.nudgeAfterSessions` | `5` | 距上次 dream 多少个会话后开始提醒 |
@@ -415,18 +415,21 @@ Sync: ready
 （跨项目综合 + 独立反向审核），把候选报告写进记忆根下的 `deep-dream/` 目录。源记忆全程只读，报告也不会
 自动进入任何项目、不参与注入或召回、不在同步范围内。
 
-1. 先校验 `deepDream` 模型（回退 `defaults.model`）—— 缺失或解析不出时只让这条命令报错（`Deep dream
-   unavailable — check memory.json:` 加每行一条 `- <error>`），会话启动与其余记忆功能不受影响。已有一次
-   运行在跑时直接报 `Deep dream is already running.`，不会第二次弹确认框。
-2. 确认框是唯一的隐私披露点：`Analyze all project memories under <memoryDir> with <model>; full entry
+1. 先确认记忆层已经初始化，再检查是否已有一次运行：未初始化时直接说明原因；重复调用报 `Deep dream is
+   already running.`，不会第二次弹确认框，也不会进入模型校验。
+2. 然后校验 `deepDream` 模型（回退 `defaults.model`）—— 缺失、非字符串、纯空白或解析不出时只让这条命令
+   报错（`Deep dream unavailable — check memory.json:` 加每行一条 `- <error>`），会话启动与其余记忆功能
+   不受影响。
+3. 确认框是唯一的隐私披露点：`Analyze all project memories under <memoryDir> with <model>; full entry
    contents are sent to that model; source memories remain read-only`。拒绝、确认框抛错、或确认期间
    会话已被换掉，都不启动。
-3. 后台跑两轮（每轮 600s 量级）并显示状态行 `Analyzing project memories...`。运行期间换会话、`/new`、
+4. 后台跑两轮（每轮 600s 量级）并显示状态行 `Analyzing project memories...`。运行期间换会话、`/new`、
    切换、`fork`、`reload` 以及 `session_shutdown` 都会取消它。
-4. 结束通知给候选数、实际分析的项目与 entry 数以及报告路径：`Deep dream: <N> candidates from <P>
+5. 结束通知给候选数、实际分析的项目与 entry 数以及报告路径：`Deep dream: <N> candidates from <P>
    projects, <E> entries. Report: <path>`；零候选是**正常结果**：`Deep dream: no candidates cleared the
-   cross-project evidence bar; analyzed <P> projects, <E> entries. Report: <path>`；失败通知
-   `Deep dream failed: <message>`。
+   cross-project evidence bar; analyzed <P> projects, <E> entries. Report: <path>`。少于两个非空项目时
+   没有运行模型，通知明确写 `did not run`、实际项目/entry 数与至少需要两个项目，不使用上面的分析完成
+   措辞；失败通知 `Deep dream failed: <message>`。
 
 把 `deepDream.sessionPersistence.enabled` 打开后，两轮分析各自是一个独立会话，落盘在
 `<memoryDir>/deep-dream/sessions/` —— 不会写进任何源项目目录，默认仍是内存会话。发现范围、语料预算、

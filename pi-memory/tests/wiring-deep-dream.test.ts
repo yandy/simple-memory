@@ -228,6 +228,29 @@ describe("index wiring — deep-dream", () => {
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
 	});
 
+	it.each([42, "", "   "])("rejects a non-string or blank deepDream.model (%j) without resolver TypeErrors or a run", async (value) => {
+		await s.writeConfig({ deepDream: { model: value } });
+		const notify = vi.fn();
+		const confirm = vi.fn().mockResolvedValue(true);
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		await expect(
+			commands["deep-dream"].handler(
+				"",
+				uiCtx({ hasUI: true, ui: { notify, confirm, setStatus: vi.fn() } }),
+			),
+		).resolves.toBeUndefined();
+
+		expect(notify).toHaveBeenCalledWith(
+			`Deep dream unavailable — check memory.json:\n- model "${String(value)}" for deepDream is not resolvable (unknown id or missing credentials)`,
+			"error",
+		);
+		expect(confirm).not.toHaveBeenCalled();
+		expect(runDeepDreamMock).not.toHaveBeenCalled();
+	});
+
 	it("forwards cfg, the headless port and the tracked signal, then reports counts, path and clears the status", async () => {
 		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
 		runDeepDreamMock.mockResolvedValueOnce(deepDreamResult({ reportPath, projectCount: 3, entryCount: 12, candidateCount: 2 }));
@@ -289,6 +312,33 @@ describe("index wiring — deep-dream", () => {
 			`Deep dream: no candidates cleared the cross-project evidence bar; analyzed 2 projects, 4 entries. Report: ${reportPath}`,
 			"info",
 		);
+	});
+
+	it.each([
+		{ projectCount: 0, entryCount: 0, scope: "0 projects, 0 entries" },
+		{ projectCount: 1, entryCount: 1, scope: "1 project, 1 entry" },
+	])("reports the insufficient-project branch without claiming analysis: $scope", async ({ projectCount, entryCount, scope }) => {
+		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
+		runDeepDreamMock.mockResolvedValueOnce(
+			deepDreamResult({ reportPath, projectCount, entryCount, candidateCount: 0 }),
+		);
+		const notify = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		await commands["deep-dream"].handler(
+			"",
+			uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
+		);
+
+		await waitFor(() => notify.mock.calls.length > 0, "deep-dream insufficient-project notify");
+		expect(notify).toHaveBeenCalledWith(
+			`Deep dream: did not run; found ${scope}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${reportPath}`,
+			"info",
+		);
+		expect(notify.mock.calls[0][0]).not.toContain("analyzed");
+		expect(notify.mock.calls[0][0]).not.toContain("evidence bar");
 	});
 
 	// rejected 的值不一定是 Error（pi 的模型层可能抛字符串）；状态行必须无条件清掉，

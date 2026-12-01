@@ -226,12 +226,19 @@ export async function collectDeepDreamCorpus(
 			throw new Error(`Refusing to read deep-dream project directory ${parent}: it is a symbolic link`);
 		}
 		for (const dirent of await readDirectory(parent, `project directory ${parent}`)) {
-			if (dirent.isSymbolicLink()) {
-				throw new Error(`Refusing to read deep-dream project ${kind}/${dirent.name}: it is a symbolic link`);
+			const label = `${kind}/${dirent.name}`;
+			const dir = join(parent, dirent.name);
+			// NFS/FUSE 可能返回 DT_UNKNOWN，令 Dirent 的所有类型谓词都为 false。候选路径必须各自 lstat，
+			// 既不能让未知类型静默漏项目，也不能靠 Dirent 猜测链接/目录/其他类型；读取失败一律中止。
+			const info = await lstat(dir).catch((error: unknown) => {
+				throw new Error(`Cannot read deep-dream project ${label}: ${describeError(error)}`);
+			});
+			if (info.isSymbolicLink()) {
+				throw new Error(`Refusing to read deep-dream project ${label}: it is a symbolic link`);
 			}
 			// 只有一层：项目目录本身。再深一层是项目内部结构，不在语料范围内。
-			if (!dirent.isDirectory()) continue;
-			candidates.push({ label: `${kind}/${dirent.name}`, dir: join(parent, dirent.name) });
+			if (!info.isDirectory()) continue;
+			candidates.push({ label, dir });
 		}
 	}
 	// 码位序（`git/Zebra` 在 `git/apple` 之前）：项目顺序决定 `P001…` 的分配，不能跟随 locale 或
