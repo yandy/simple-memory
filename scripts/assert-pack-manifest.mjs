@@ -1,59 +1,36 @@
-// 用法: node scripts/assert-pack-manifest.mjs <pnpm-pack-json> <memory-core|pi-memory>
+// 用法: node scripts/assert-pack-manifest.mjs <pnpm-pack-json> <memory-core|pi-memory|dsh-memory>
 //
-// `pnpm pack --json` 的输出断言。两个包各有自己的契约，所以按包给期望：
-// - memory-core：发布的是编译产物，必须有 dist/index.js 与 dist/index.d.ts；
-// - pi-memory：以 TS 源码发布（pi 的扩展加载器剥类型），必须有 `pi.extensions` 指向的 index.ts
-//   与至少一个 src/*.ts —— 少任何一个，装上就是个加载不了的包；
-// - 两个包都不得把 tests/ 或 docs/ 打进 tarball（它们的内容与体积都不该进用户机器）。
+// `pnpm pack --json` 的输出断言：tarball 里到底有没有「装上就能跑」的东西。规则全部在
+// `pack-manifest-contract.mjs` 里（三个包各一条契约），本文件只做四件事：
+//
+// 1. 读参数；
+// 2. 从 `memory-core/package.json` 读期望版本 —— 适配层内置的 core 必须就是仓内这次验证的那份；
+// 3. 解析 pack 清单并调用纯函数；
+// 4. 打印结果。
+//
+// 规则不要写在这儿：CI 与本地都会跑这个脚本，第二份规则迟早会和第一份漂开。
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CORE } from "./memory-core-deps-policy.mjs";
 import { packedFilePaths, parsePackJson } from "./pack-json.mjs";
+import { assertPackManifest } from "./pack-manifest-contract.mjs";
 
 const [file, pkg] = process.argv.slice(2);
 if (!file || !pkg) {
-	throw new Error("usage: node scripts/assert-pack-manifest.mjs <pnpm-pack-json> <memory-core|pi-memory>");
+	throw new Error(
+		"usage: node scripts/assert-pack-manifest.mjs <pnpm-pack-json> <memory-core|pi-memory|dsh-memory>",
+	);
 }
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const coreVersion = JSON.parse(readFileSync(join(repoRoot, "memory-core", "package.json"), "utf8")).version;
 
 // `pnpm pack --json` 的 stdout 会混入生命周期脚本的输出，交给 pack-json.mjs 统一解析。
-const manifest = parsePackJson(readFileSync(file, "utf8"));
-const files = packedFilePaths(manifest, file);
-const has = (path) => files.includes(path);
+const pack = parsePackJson(readFileSync(file, "utf8"));
 
-const CONTRACTS = {
-	"memory-core": {
-		required: ["dist/index.js", "dist/index.d.ts", "src/index.ts", "README.md", "LICENSE"],
-		forbiddenPrefixes: ["tests/", "docs/"],
-	},
-	"pi-memory": {
-		// LICENSE 也在这里：它在 prepack 时由 scripts/sync-license.mjs 从仓库根生成，不是提交的文件，
-		// 所以只有打一次 tarball 才能发现「脚本没跑 / 生成到别处」。
-		required: ["index.ts", "README.md", "package.json", "LICENSE"],
-		forbiddenPrefixes: ["tests/", "docs/"],
-		/** `pi.extensions` 指向 index.ts，src/ 里是它的实现；两者少一个都装不起来。 */
-		atLeastOne: ["src/"],
-	},
-};
+assertPackManifest(pack, pkg, coreVersion);
 
-const contract = CONTRACTS[pkg];
-if (!contract) throw new Error(`unknown package: ${pkg}`);
-
-for (const path of contract.required) {
-	if (!has(path)) throw new Error(`${pkg}: missing ${path} in ${manifest.filename}`);
-}
-for (const prefix of contract.atLeastOne ?? []) {
-	if (!files.some((path) => path.startsWith(prefix))) {
-		throw new Error(`${pkg}: no ${prefix}* in ${manifest.filename}`);
-	}
-}
-for (const prefix of contract.forbiddenPrefixes) {
-	if (files.some((path) => path.startsWith(prefix))) {
-		throw new Error(`${pkg}: ${prefix} leaked into ${manifest.filename}`);
-	}
-}
-if (pkg === "pi-memory") {
-	// 以 TS 源码发布就必须真带 .ts：编译产物不存在于这个包里。
-	if (!files.some((path) => path.endsWith(".ts"))) {
-		throw new Error(`pi-memory: no .ts sources in ${manifest.filename}`);
-	}
-}
-
-console.log(`${manifest.filename}: ${files.length} files OK (${pkg})`);
+const files = packedFilePaths(pack, file);
+const bundled = pkg === "memory-core" ? "" : `, bundled ${CORE}@${coreVersion}`;
+console.log(`${pack.filename}: ${files.length} files OK (${pkg}${bundled})`);
