@@ -13,8 +13,11 @@
 	},
 	"type": "module",
 	"dependencies": {
-		"@yandy0725/memory-core": "^2.4.0"
+		"@yandy0725/memory-core": "workspace:*"
 	},
+	"bundleDependencies": [
+		"@yandy0725/memory-core"
+	],
 	"keywords": [
 		"pi-package"
 	],
@@ -24,7 +27,7 @@
 		"LICENSE"
 	],
 	"scripts": {
-		"prepack": "node ../scripts/sync-license.mjs",
+		"prepack": "pnpm -F @yandy0725/memory-core run build && node ../scripts/sync-license.mjs",
 		"postpack": "node ../scripts/sync-license.mjs --remove",
 		"test": "vitest run",
 		"test:watch": "vitest",

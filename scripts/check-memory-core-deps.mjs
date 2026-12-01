@@ -1,31 +1,31 @@
 #!/usr/bin/env node
 /**
- * 校验适配层（`pi-memory` / `dsh-memory`）对 `@yandy0725/memory-core` 的两种解析路径
- * 没有互相串线（规范：docs/guides/dependencies.md「memory-core：开发走仓内源码，运行走 registry」）：
+ * 校验适配层（`pi-memory` / `dsh-memory`）对 `@yandy0725/memory-core` 的三条解析路径
+ * 没有互相串线（规范：docs/guides/dependencies.md、
+ * docs/superpowers/specs/2026-12-01-bundled-memory-core-design.md）：
  *
- * 1. **运行时**（用户机器）：`dependencies` 里一个指向 registry 的 caret 范围，且
- *    `devDependencies` 里没有同名条目 —— 有的话安装时可能出现第二份副本，并在
- *    「dev 期解析到源码」与「运行时解析到 registry」之间悄悄漂移。
- * 2. **开发时**（本仓）：`vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 都指向
- *    `../memory-core/src/index.ts`，所以 `pnpm test` / `pnpm run typecheck` 不需要先 build，
- *    也不会去读 registry 上那个版本。
- * 3. **构建时**：`tsconfig.build.json` 不得再带这条 `paths` —— 产物必须经包 `exports` 解析到
- *    `memory-core/dist`，否则 `dist/` 可能是对着比已发布版本更新的源码编出来的。
- * 4. **锁文件链接**：`pnpm-lock.yaml` 里适配层的 core 必须解析到 `link:../memory-core`。
- *    core 版本号抬高后若没重新解析，冻结安装会继续用 registry 上那个旧版本 —— `test` job 被
- *    alias 掩盖，`test-dist` 会安静地测已发布的 core，而不是本次改动编译出的 dist。
+ * 1. **静态声明**：`dependencies` 里精确写 `"workspace:*"`，`bundleDependencies` 精确等于
+ *    `["@yandy0725/memory-core"]`，且 `devDependencies` 不重复声明 —— 规则与文案都在
+ *    `memory-core-deps-policy.mjs`（有单元测试），这里只负责读真实清单喂进去。
+ * 2. **开发时**（源码）：`vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 都指向
+ *    `../memory-core/src/index.ts`，所以 `pnpm test` / `pnpm run typecheck` 不需要先 build。
+ * 3. **构建时**（仓内 dist）：`tsconfig.build.json` 不得再带这条 `paths` —— 产物必须经包
+ *    `exports` 解析到 `memory-core/dist`，否则 `dist/` 可能是对着另一份源码编出来的。
+ * 4. **锁文件链接**：`pnpm-lock.yaml` 里适配层的 core 必须解析到 `link:../memory-core`，
+ *    冻结安装不能装到 registry 上的另一份副本 —— 否则 `test-dist` 会安静地测那份副本。
  *
- * 四条各自挡一种会静默通过的改法，所以都写成硬失败；错误文案里带上怎么改。
+ * 用户安装时走的是第三条路：适配层 tarball 里内置的 core（bundled dist），由 pack 清单与
+ * bundled 安装冒烟单独覆盖，不在本脚本里冒充。
+ *
+ * 每条各自挡一种会静默通过的改法，所以都写成硬失败；错误文案里带上怎么改。
  *
  * 用法：pnpm run check:memory-core-deps
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CORE, coreDependencyProblems } from "./memory-core-deps-policy.mjs";
 import { workspaceDirs } from "./workspace-packages.mjs";
-
-/** 适配层依赖的中立包。 */
-const CORE = "@yandy0725/memory-core";
 
 /** 开发期指向仓内源码的落点（相对 workspace 目录）。 */
 const SOURCE_ENTRY = "../memory-core/src/index.ts";
@@ -94,32 +94,12 @@ try {
 for (const workspace of workspaces) {
 	const dir = join(repoRoot, workspace);
 	if (!existsSync(dir)) continue;
-	const label = readJsonc(join(dir, "package.json")).name ?? workspace;
-
 	const pkg = readJsonc(join(dir, "package.json"));
-	const range = pkg.dependencies?.[CORE];
-	const devRange = pkg.devDependencies?.[CORE];
+	const label = pkg.name ?? workspace;
 	checked += 1;
 
-	// 1. 运行时：registry。
-	if (range === undefined) {
-		problems.push(
-			`${label}: dependencies 里没有 "${CORE}"。运行时依赖必须在这里声明（指向 registry），` +
-				`开发期由 vitest alias / tsconfig paths 指向仓内源码，不要因此把它挪到 devDependencies。`,
-		);
-	} else if (!/^\^\d+\.\d+\.\d+$/.test(range)) {
-		problems.push(
-			`${label}: dependencies["${CORE}"] = "${range}"，应是 registry 上的 caret 范围（如 "^1.1.0"）。` +
-				`"file:" / "workspace:" / "*" / "latest" 会让发布出去的包在用户机器上解析不到。`,
-		);
-	}
-	if (devRange !== undefined) {
-		problems.push(
-			`${label}: devDependencies 里出现了 "${CORE}" = "${devRange}"。` +
-				`它在 dependencies 里已经够用（pnpm 会把 workspace 链接进 node_modules），重复声明只会` +
-				`制造第二份副本，让「dev 期解析到源码」与「运行时解析到 registry」漂移。`,
-		);
-	}
+	// 1. 静态声明：workspace 依赖 + 内置清单。
+	problems.push(...coreDependencyProblems(pkg, label));
 
 	// 4. 冻结安装必须把 core 解析成 workspace 链接，而不是 registry 上碰巧同版本的副本。
 	if (lockText !== null) {
@@ -182,5 +162,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-	`memory-core 依赖声明检查通过：${checked} 个适配层 workspace 都是「开发走仓内源码、构建走 dist、运行时走 registry」。`,
+	`memory-core 依赖声明检查通过：${checked} 个适配层 workspace 都是「开发走仓内源码、构建走仓内 dist、用户安装走随包内置的 bundled dist」。`,
 );
