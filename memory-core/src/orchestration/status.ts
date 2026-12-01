@@ -1,5 +1,5 @@
+import type { MemoryConfig, ModelTask, OrchestratedModelTask } from "../config.js";
 import { taskModel } from "../config.js";
-import type { MemoryConfig, ModelTask } from "../config.js";
 
 /**
  * 一行模块状态：core 只给**数据**，不给文案。怎么措辞、按什么顺序展示，是适配层的事。
@@ -14,8 +14,13 @@ export interface ModuleStatusRow {
 	model?: string;
 }
 
-/** 顺序恒为 dream → extractMemories → autoSurfacing（与 `requiredModels` 同一口径）。 */
-const ORDER: readonly ModelTask[] = ["dream", "extractMemories", "autoSurfacing"];
+/**
+ * 顺序恒为 dream → extractMemories → autoSurfacing（与 `requiredModels` 同一口径）。
+ *
+ * 只列单 store、单轮的任务：deep-dream 是手动任务，不进模块状态行（它没有 `enabled`，
+ * 「是否可用」就是能不能解析出模型那一次运行）。
+ */
+const ORDER: readonly OrchestratedModelTask[] = ["dream", "extractMemories", "autoSurfacing"];
 
 /**
  * 每个任务的模块状态行数据。适配层声明自己实现了哪些任务（`tasks`），core 补上

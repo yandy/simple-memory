@@ -93,11 +93,13 @@ export {
 } from "./config.js";
 export type {
 	AutoSurfacingConfig,
+	DeepDreamConfig,
 	DefaultsConfig,
 	EffortLevel,
 	ExtractMemoriesConfig,
 	MemoryConfig,
 	ModelTask,
+	OrchestratedModelTask,
 	SessionPersistenceConfig,
 	SyncConfig,
 	ThinkLevel,
