@@ -46,6 +46,8 @@ registry 可见后重跑闸门。目标是解除这条发布顺序耦合，而�
 - core 的公开 API 只从 `src/index.ts` 出；bundled 后仍经 core 自己的 `exports` 进入 `dist/index.js`。
 - core 当前没有运行时第三方依赖；将来若增加，bundled tarball 的传递依赖、许可证与体积必须另行评审。
 - `pnpm pack/publish --ignore-scripts` 会跳过构建与 LICENSE 生命周期，仍不是认可的发布路径。
+- dsh 的本地安装单元是构建后打出的适配层 tarball，不是源码目录。目录安装不运行 pack 生命周期，既不能转换
+  `workspace:*`，也不能生成 bundled core；修改代码后必须重新构建、pack 并安装新 tarball。
 
 ## 方案比较
 
@@ -158,7 +160,10 @@ rerun 的逻辑。core 独立包的 registry 验收不因此被删除或冒充�
 仍分别发布选中的包，但不再有先后要求，也不需要等待另一个包的 registry 可见性。
 
 发布前验证统一为当前包的代码、类型、lint、测试及相应 pack/bundled 冒烟。core 发布后的 registry 版本、
-shasum 与 latest 验收仍只针对 core；pi 发布后只验收 pi 自身及其内置 core 的干净安装。
+shasum 与 latest 验收仍只针对 core。pi 发布后必须从公共 registry 安装实际发布版本，在 `mktemp` 创建的干净
+目录中复用 bundled runtime 探针，断言 realpath 包含关系、实际 bundled 清单版本与真实 store 读写；在线安装不能
+用逻辑路径或外部 core 冒充 bundled 产物。发布前冒烟与发布后验收基于同一个 commit，但不假定两次 pack 的 tarball
+字节相同。
 
 ### D8：仓内 core 的版本号仍必须诚实
 
@@ -172,7 +177,17 @@ shasum 与 latest 验收仍只针对 core；pi 发布后只验收 pi 自身及�
 
 发布文档要把“先发布 core”替换为上述版本身份规则，而不是删除 core 的版本管理。
 
-### D9：用户文档只描述新契约
+### D9：dsh 本地安装与重装都经过 tarball
+
+dsh 的支持路径是从仓库根目录先构建 core 与 dsh 适配层，再 pack `dsh-memory`，最后把生成的 `.tgz` 交给
+`dsh plugin --profile <profile> add`。不得文档化或依赖 `file:/abs/path/to/dsh-memory` 直接安装源码目录：这种
+路径不会执行适配层的 `prepack`，会保留只在 workspace 内可解析的协议，也没有 nested core。
+
+tarball 是安装时的快照。开发或修改代码后的重装必须重新构建并 pack，再把新 tarball 交给 dsh；仅重建源码目录里的
+`dist/` 不会更新已安装的副本。真实验收使用隔离的 `DSH_HOME` 和真实 dsh CLI 安装 tarball，并加载实际 JS 入口；
+不能读取或复用用户现有的 profile、凭据或配置。dsh 仍保持 private，不因此新增 Release 路径。
+
+### D10：用户文档只描述新契约
 
 更新 `docs/guides/architecture.md`、`docs/guides/dependencies.md`、`docs/guides/release.md` 及所有仍描述
 “适配层运行时从 registry 获取 core”的 README/reference。文档只写当前行为，不写迁移叙事或版本演进。

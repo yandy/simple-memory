@@ -9,14 +9,19 @@ host half: when to inject, how to register the tool, which model to call, how to
 
 ## Install
 
+From the repository root, build and pack the adapter, then install the generated tarball:
+
 ```sh
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # order matters: this package builds against core's dist/
-dsh plugin --profile web add file:/abs/path/to/dsh-memory
+PACK_DIR=$(mktemp -d)
+pnpm -C dsh-memory pack --pack-destination "$PACK_DIR"
+dsh plugin --profile web add "$PACK_DIR"/*.tgz
 ```
 
-Restart dsh afterwards. A `file:` install is a **copy**, so after changing code re-run
-`dsh plugin … add` to see the new build. The package is `private: true` at version `0.0.0` for now; once
-published, `<spec>` becomes `@yandy0725/dsh-memory`.
+Restart dsh afterwards. Install the tarball, **not** the source directory: directory installation does not run the pack
+lifecycle, so it cannot provide the bundled core. After changing code, build and pack a fresh tarball, then run the same
+`dsh plugin … add` command again; rebuilding `dist/` alone does not update the installed copy. The package remains
+`private: true`; the local tarball is the supported installation source.
 
 Uninstall: `dsh plugin --profile web remove @yandy0725/dsh-memory`.
 

@@ -48,25 +48,24 @@ cache），所以索引是一份快照：在 `agent/created`、每次记忆写�
 
 ## 安装
 
-一条命令。宿主会在包操作之后自动把包名写进 profile 的 `dsh.profile.bundles` 并应用 bundle 的
-`cordis.patch.yml`（`dsh-plugin-manager/lib/types/operations.js:101-135`），**不需要**手工编辑 profile
-的 `package.json`：
+宿主会在包操作之后自动把包名写进 profile 的 `dsh.profile.bundles` 并应用 bundle 的 `cordis.patch.yml`，
+**不需要**手工编辑 profile 的 `package.json`。从仓库根目录构建并打包，再安装生成的 tarball：
 
 ```sh
-pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 先产出 dist/
-dsh plugin --profile web add file:/abs/path/to/dsh-memory
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 先产出 core 与本包的 dist/
+PACK_DIR=$(mktemp -d)
+pnpm -C dsh-memory pack --pack-destination "$PACK_DIR"
+dsh plugin --profile web add "$PACK_DIR"/*.tgz
 ```
 
-顺序不能反：`dsh-memory` 的 build 经 workspace 符号链接解析 core 的 `dist/`，而 `dist/` 不入库。
+构建顺序不能反：`dsh-memory` 的 build 经 workspace 符号链接解析 core 的 `dist/`，而 `dist/` 不入库。本包保持
+`private: true`，本地 tarball 是受支持的安装来源。装完重启 dsh 生效。
 
-`<spec>` 现在是本地目录（本包 `private: true`、版本 `0.0.0`，尚未发布）；将来发布后换成包名
-`@yandy0725/dsh-memory`。装完重启 dsh 生效。
+必须安装 pack 生成的 `.tgz`，不能用 `file:/abs/path/to/dsh-memory` 直接安装源码目录。目录安装不执行 pack
+生命周期，既不会把 `workspace:*` 转成精确版本，也不会生成 nested core；这样装出的适配层无法加载。
 
-改代码后的开发回路：重新 `pnpm -F @yandy0725/dsh-memory run build` 然后重启 dsh。
-
-> **限定**：这条回路假定安装是**软链**的（pnpm 把 `file:` 目录依赖当链接而不是拷贝处理）。
-> 实测 `file:` 安装是**拷贝**的，所以重建 `dist/` 并不够 —— 必须重跑 `dsh plugin … add`（或等价的
-> 重装命令）才能看到新产物。
+tarball 是安装时的快照。改代码后的开发 / 重装回路是重新构建、pack 一个新 tarball，再跑同一条
+`dsh plugin … add` 并重启 dsh；只重建源码目录里的 `dist/` 不会更新已安装的副本。
 
 卸载一条命令即可，同时摘掉 `dependencies` 与 `dsh.profile.bundles` 两处：
 
@@ -359,7 +358,7 @@ CI 用 `grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"` 守这条（`.
 
 ## 验证状态
 
-真机（隔离 `DSH_HOME` + `file:` 装包的 web profile）确认过：插件会激活；`memory_index` 段与 `memory` 工具
+真机（隔离 `DSH_HOME` 的 web profile）确认过：插件会激活；`memory_index` 段与 `memory` 工具
 出现且写入落盘；extract 与 `/dream` 端到端可用（子会话工具面分别是 5 / 7 个 action）；`/memory` 与
 `/dream` 注册成功。
 
