@@ -71,6 +71,7 @@ Details: [memory-core reference](./docs/reference/memory-core.zh.md#deep-dreamè·
 
 ```sh
 pnpm install                   # root + all three workspaces
+pnpm run check                 # license, host dependency, and core dependency gates
 pnpm test                      # tests for all three packages
 pnpm run typecheck && pnpm run lint
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # core + dsh dist/

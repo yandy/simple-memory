@@ -40,8 +40,8 @@
 	},
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"prepack": "pnpm -F @yandy0725/memory-core run build && node ../scripts/sync-license.mjs",
-		"postpack": "node ../scripts/sync-license.mjs --remove",
+		"prepack": "pnpm -F @yandy0725/memory-core run build && node ../scripts/sync-license.ts",
+		"postpack": "node ../scripts/sync-license.ts --remove",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"typecheck": "tsc --noEmit",

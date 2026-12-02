@@ -11,13 +11,13 @@ import { fileURLToPath } from "node:url";
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export function workspaceDirs(root = repoRoot) {
+export function workspaceDirs(root = repoRoot): string[] {
 	const file = join(root, "pnpm-workspace.yaml");
 	const lines = readFileSync(file, "utf8").split(/\r?\n/);
 	const start = lines.findIndex((line) => line.trimEnd() === "packages:");
 	if (start === -1) throw new Error(`${file}: 找不到顶层的 packages: 段`);
 
-	const dirs = [];
+	const dirs: string[] = [];
 	for (const line of lines.slice(start + 1)) {
 		if (line.trim() !== "" && !/^\s/.test(line)) break; // 下一个顶层设置项
 		const match = /^\s*-\s+(.+?)\s*(?:#.*)?$/.exec(line);

@@ -338,7 +338,7 @@ pnpm run smoke:bundle dsh-memory   # 离线装一次适配层 tarball，验证�
 `@yandy0725/memory-core` 有三条解析路径，与 `pi-memory` 同口径：**开发**（`pnpm test` / `typecheck`）
 经 `vitest.config.ts` 的 alias 与 `tsconfig.json` 的 `paths` 指向 `../memory-core/src/index.ts`；**构建**
 经包 `exports` 解析仓内的 `dist/`；**用户安装**时解析的是适配层 tarball 内自带的那份 `dist/`
-（`bundleDependencies`，不在安装或运行时回退到公共 npm）。`pnpm run check:memory-core-deps` 静态守内置声明
+（`bundleDependencies`，不在安装或运行时回退到公共 npm）。`pnpm run check` 静态守内置声明
 与上面两条仓内路径，`pnpm run smoke:bundle` 离线装一次验证 bundled 路径、版本与真读写（见
 [依赖管理](../guides/dependencies.md)）。
 

@@ -14,11 +14,17 @@
  * 3. `devDependencies` 不得重复声明 core：那会制造第二份副本，让解析路径悄悄漂移。
  *
  * 纯函数，只读传入的 package.json 对象，不读文件、不执行命令 —— 由
- * `check-memory-core-deps.mjs` 负责把真实文件读出来喂进来，测试也就能直接构造清单。
+ * `memory-core-deps.ts` 负责把真实文件读出来喂进来，测试也就能直接构造清单。
  */
 
 /** 适配层依赖的中立包。 */
 export const CORE = "@yandy0725/memory-core";
+
+export interface CoreDependencyPackage {
+	dependencies?: Record<string, string>;
+	bundleDependencies?: unknown;
+	devDependencies?: Record<string, string>;
+}
 
 /** 工作区内声明 core 的唯一合法范围。 */
 const CORE_RANGE = "workspace:*";
@@ -26,17 +32,17 @@ const CORE_RANGE = "workspace:*";
 /** 内置列表必须精确等于这一项。 */
 const BUNDLED = [CORE];
 
-const sameList = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+const sameList = (a: unknown[], b: string[]): boolean =>
+	a.length === b.length && a.every((value, index) => value === b[index]);
 
 /**
  * 返回清单里与 core 的静态声明相关的问题；空数组表示全部合规。
  *
- * @param {object} pkg 适配层的 package.json 内容
- * @param {string} label 报错时用的包名（通常是 `pkg.name`）
- * @returns {string[]}
+ * @param pkg 适配层的 package.json 内容
+ * @param label 报错时用的包名（通常是 `pkg.name`）
  */
-export function coreDependencyProblems(pkg, label) {
-	const problems = [];
+export function coreDependencyProblems(pkg: CoreDependencyPackage | null | undefined, label: string): string[] {
+	const problems: string[] = [];
 
 	const range = pkg?.dependencies?.[CORE];
 	if (range === undefined) {

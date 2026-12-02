@@ -3,6 +3,9 @@
 只写**跨包通用**的约定：某个包的测试怎么组织看那个包的 `tests/`，这里回答「为什么这么写」与「违反它
 会怎么炸」。
 
+仓库脚本以 TypeScript 编写，通过 Node 原生类型剥离直接运行，因此本地工具链需要 Node ≥22.18；CI 使用
+node@24，已发布包仍由各自的 `engines` 声明运行时范围。
+
 ## `PI_CODING_AGENT_DIR` 隔离
 
 任何会走到 `getAgentDir()` 的用例都必须把这个环境变量指到临时目录：默认值是 `~/.pi/agent`，
@@ -85,7 +88,7 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 （各有自己的报错文案）。
 
 随包发布的 README（`*/README*.md`）与 `dsh-memory/cordis.patch.yml` 是另一档：它们不跑代码测试（`code`
-仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、`assert-pack-manifest` 要求它
+仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、pack 清单契约要求它
 存在，`cordis.patch.yml` 同时在 `files`、`exports` 与 `dsh.bundle.patch` 里，删掉它们就是发一个坏包。
 
 `artifact` 是**显式清单**：新增顶层源目录或新的构建配置文件时必须加进去，否则打包与 bundled 冒烟会在相关
@@ -95,8 +98,8 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 必须从包内解析（见 [architecture.md](./architecture.md) 的「仓内解析 vs 发布形态」），所以不存在「core 还没
 发布就先跳过适配层验证」的分支，也不需要用仓内 tarball 或依赖覆盖冒充用户安装。
 
-三条 check 脚本（`check:license` / `check:host-deps` / `check:memory-core-deps`）只在 ubuntu 腿跑：它们是
-纯 Node 脚本，与平台无关。
+`pnpm run check` 依次执行 LICENSE 单一来源、宿主依赖与 memory-core 依赖检查，只在 ubuntu 腿跑：这些
+检查与平台无关。
 
 PR 上的分级按**整个 PR 相对 base 的改动**算，不是按最后一个 commit：一个已经改过 `*/src/**` 的分支，后面再
 追加一次纯文档提交，仍然是 `artifact` 档。

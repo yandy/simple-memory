@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
-import { assertBundledCorePath } from "./bundled-core-path.mjs";
+import test, { type TestContext } from "node:test";
+import { assertBundledCorePath } from "./bundled-core-path.ts";
 
 const CORE = "@yandy0725/memory-core";
 
-function fixture(t) {
+function fixture(t: TestContext) {
 	const root = mkdtempSync(join(tmpdir(), "bundled-core-path-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -21,15 +21,13 @@ function fixture(t) {
 	return { installDir, adapterPackageDir, bundledCore, coreEntry };
 }
 
-function assertOutsideBundledCore(corePath, adapterPackageDir) {
+function assertOutsideBundledCore(corePath: string, adapterPackageDir: string): void {
 	assert.throws(
 		() => assertBundledCorePath(corePath, adapterPackageDir),
-		(error) => {
+		(error: unknown) => {
+			assert.ok(error instanceof Error);
 			assert.ok(error.message.includes(realpathSync(corePath)), `错误里没有 core 路径：${error.message}`);
-			assert.ok(
-				error.message.includes(realpathSync(adapterPackageDir)),
-				`错误里没有适配层路径：${error.message}`,
-			);
+			assert.ok(error.message.includes(realpathSync(adapterPackageDir)), `错误里没有适配层路径：${error.message}`);
 			return true;
 		},
 	);

@@ -1,11 +1,12 @@
 // pack 契约的单元测试：只覆盖 `assertPackManifest()` 对 pack 清单（`pnpm pack --json` 的形状）的判断。
-// 真实 tarball 由 CI 与本地 `node scripts/assert-pack-manifest.mjs <pack-json> <pkg>` 覆盖，这里只喂
+// 真实 tarball 由 CI 与本地 `node scripts/pack-manifest-contract.ts <pack-json> <pkg>` 覆盖，这里只喂
 // 最小夹具，让每种失败原因都能单独出现一次。
 //
 // 包名与版本刻意写成字面量：契约模块把 core 名字或前缀写错时，这些用例必须红，而不是跟着一起漂。
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertPackManifest } from "./pack-manifest-contract.mjs";
+import { assertPackManifest } from "./pack-manifest-contract.ts";
+import type { PackManifest } from "./pack-json.ts";
 
 const CORE = "@yandy0725/memory-core";
 const CORE_VERSION = "2.5.0";
@@ -45,8 +46,14 @@ const DSH_FILES = [
 
 const CORE_FILES = ["dist/index.js", "dist/index.d.ts", "src/index.ts", "README.md", "LICENSE"];
 
+interface TestPublishManifest {
+	[key: string]: unknown;
+	dependencies?: Record<string, string>;
+	bundleDependencies?: string[];
+}
+
 /** 最小 pack 清单：只保留契约真正读的 `files` / `manifest` / `filename`。 */
-function packOf(files, manifest = {}) {
+function packOf(files: string[], manifest: TestPublishManifest = {}): PackManifest {
 	return {
 		name: "demo",
 		version: "1.0.0",
@@ -59,12 +66,12 @@ function packOf(files, manifest = {}) {
 }
 
 /** pnpm 打完包后写进发布清单的形状：`workspace:*` 已换成精确版本，bundled 数组保留。 */
-function bundledManifest() {
+function bundledManifest(): TestPublishManifest {
 	return { dependencies: { [CORE]: CORE_VERSION }, bundleDependencies: [CORE] };
 }
 
-const without = (files, ...removed) => files.filter((path) => !removed.includes(path));
-const plus = (files, ...extra) => [...files, ...extra];
+const without = (files: string[], ...removed: string[]): string[] => files.filter((path) => !removed.includes(path));
+const plus = (files: string[], ...extra: string[]): string[] => [...files, ...extra];
 
 test("合法的 pi tarball 通过", () => {
 	assertPackManifest(packOf(PI_FILES, bundledManifest()), "pi-memory", CORE_VERSION);
@@ -91,12 +98,7 @@ test("core 缺 dist/index.d.ts 失败", () => {
 
 test("pi 缺 TS 入口 index.ts 失败", () => {
 	assert.throws(
-		() =>
-			assertPackManifest(
-				packOf(without(PI_FILES, "index.ts"), bundledManifest()),
-				"pi-memory",
-				CORE_VERSION,
-			),
+		() => assertPackManifest(packOf(without(PI_FILES, "index.ts"), bundledManifest()), "pi-memory", CORE_VERSION),
 		/index\.ts/,
 	);
 });
@@ -173,26 +175,23 @@ test("缺 bundled core 的 package.json 失败", () => {
 
 test("bundled core 版本与仓内版本不同时失败", () => {
 	const manifest = bundledManifest();
-	manifest.dependencies[CORE] = "2.4.0";
+	manifest.dependencies![CORE] = "2.4.0";
 	assert.throws(
 		() => assertPackManifest(packOf(PI_FILES, manifest), "pi-memory", CORE_VERSION),
-		(error) => /2\.4\.0/.test(error.message) && /2\.5\.0/.test(error.message),
+		(error: unknown) => error instanceof Error && /2\.4\.0/.test(error.message) && /2\.5\.0/.test(error.message),
 	);
 });
 
 test("发布清单依赖不是精确版本时失败", () => {
 	const manifest = bundledManifest();
-	manifest.dependencies[CORE] = "^2.5.0";
+	manifest.dependencies![CORE] = "^2.5.0";
 	assert.throws(() => assertPackManifest(packOf(DSH_FILES, manifest), "dsh-memory", CORE_VERSION), /精确版本/);
 });
 
 test("发布清单残留 workspace 协议时失败", () => {
 	const manifest = bundledManifest();
-	manifest.dependencies[CORE] = "workspace:*";
-	assert.throws(
-		() => assertPackManifest(packOf(PI_FILES, manifest), "pi-memory", CORE_VERSION),
-		/workspace:\*/,
-	);
+	manifest.dependencies![CORE] = "workspace:*";
+	assert.throws(() => assertPackManifest(packOf(PI_FILES, manifest), "pi-memory", CORE_VERSION), /workspace:\*/);
 });
 
 test("发布清单没有 core 依赖时失败", () => {
@@ -213,10 +212,7 @@ test("bundleDependencies 混入宿主包时失败", () => {
 test("缺 bundleDependencies 时失败", () => {
 	const manifest = bundledManifest();
 	delete manifest.bundleDependencies;
-	assert.throws(
-		() => assertPackManifest(packOf(PI_FILES, manifest), "pi-memory", CORE_VERSION),
-		/bundleDependencies/,
-	);
+	assert.throws(() => assertPackManifest(packOf(PI_FILES, manifest), "pi-memory", CORE_VERSION), /bundleDependencies/);
 });
 
 test("bundled core 的 nested tests/ 泄漏失败", () => {
@@ -245,12 +241,7 @@ test("bundled core 的 nested docs/ 泄漏失败", () => {
 
 test("适配层自己的 tests/ 泄漏失败", () => {
 	assert.throws(
-		() =>
-			assertPackManifest(
-				packOf(plus(PI_FILES, "tests/index.test.ts"), bundledManifest()),
-				"pi-memory",
-				CORE_VERSION,
-			),
+		() => assertPackManifest(packOf(plus(PI_FILES, "tests/index.test.ts"), bundledManifest()), "pi-memory", CORE_VERSION),
 		/tests\//,
 	);
 });
@@ -268,10 +259,7 @@ test("宿主包被带进 tarball 时失败", () => {
 });
 
 test("适配层缺 expectedCoreVersion 时失败", () => {
-	assert.throws(
-		() => assertPackManifest(packOf(PI_FILES, bundledManifest()), "pi-memory"),
-		/expectedCoreVersion/,
-	);
+	assert.throws(() => assertPackManifest(packOf(PI_FILES, bundledManifest()), "pi-memory"), /expectedCoreVersion/);
 });
 
 test("未知包名失败", () => {

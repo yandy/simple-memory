@@ -48,8 +48,8 @@ git add memory-core/package.json
 git commit -m "memory-core v<新版本号>"
 COMMIT=$(git rev-parse HEAD)
 
-# 2. 全量校验；tarball 形状由 CI 的 pack-smoke 覆盖（assert-pack-manifest + 干净目录 pack-smoke）
-pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test
+# 2. 全量校验；tarball 形状由 CI 的 pack-smoke 覆盖（engines 下限与 24 两档的清单契约 + 干净目录运行时探针）
+pnpm install --frozen-lockfile && pnpm run check && pnpm run typecheck && pnpm run lint && pnpm test
 git push origin main
 
 # 3. 创建 GitHub Release（gh 自动创建 tag；--target 必须是完整 SHA）
@@ -70,7 +70,7 @@ COMMIT=$(git rev-parse HEAD)
 
 # 2. 全量校验 + bundled 运行时闸门
 #    只打适配层 tarball，离线安装，断言解析到的 core 在包内且版本与仓内一致
-pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test
+pnpm install --frozen-lockfile && pnpm run check && pnpm run typecheck && pnpm run lint && pnpm test
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
 pnpm run smoke:bundle pi-memory
 

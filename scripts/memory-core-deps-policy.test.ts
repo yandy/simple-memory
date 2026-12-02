@@ -1,14 +1,20 @@
 // 策略模块的单元测试：只覆盖 core 的 dependencies / bundleDependencies / devDependencies 三条规则。
-// 其余检查（锁文件链接、源码 alias、tsconfig paths、build 清空 paths）由 check-memory-core-deps.mjs
+// 其余检查（锁文件链接、源码 alias、tsconfig paths、build 清空 paths）由 memory-core-deps.ts
 // 直接跑真实仓库文件，不在这里重复。
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coreDependencyProblems } from "./memory-core-deps-policy.mjs";
+import { coreDependencyProblems } from "./memory-core-deps-policy.ts";
 
 const CORE = "@yandy0725/memory-core";
 
+interface TestPackage {
+	dependencies: Record<string, string>;
+	bundleDependencies?: string[];
+	devDependencies?: Record<string, string>;
+}
+
 /** 一份完整合规的片段，各用例只改动其中一项。 */
-function validPkg() {
+function validPkg(): TestPackage {
 	return {
 		dependencies: { [CORE]: "workspace:*" },
 		bundleDependencies: [CORE],
@@ -16,7 +22,7 @@ function validPkg() {
 }
 
 /** 断言问题列表里恰好有一条提到某个字段。 */
-function assertProblemAbout(problems, field, hint) {
+function assertProblemAbout(problems: string[], field: string, hint: string): void {
 	assert.equal(problems.length, 1, `期望恰好 1 条问题（${hint}），实际：${JSON.stringify(problems)}`);
 	assert.match(problems[0], new RegExp(field), `问题文案应提到 ${field}，实际：${problems[0]}`);
 }

@@ -65,6 +65,7 @@ compaction 或下一个会话。见[为什么索引要冻结](./docs/reference/p
 
 ```sh
 pnpm install                   # 根 + 三个 workspace
+pnpm run check                 # LICENSE、宿主依赖与 core 依赖闸门
 pnpm test                      # 三个包的测试
 pnpm run typecheck && pnpm run lint
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # core + dsh 的 dist/

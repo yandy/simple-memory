@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { CORE } from "./memory-core-deps-policy.mjs";
+import { CORE } from "./memory-core-deps-policy.ts";
 
 /**
  * 断言解析到的 core 确实位于适配层自己的 bundled node_modules 内。
@@ -9,7 +9,7 @@ import { CORE } from "./memory-core-deps-policy.mjs";
  * @param {string} corePath core 的包根或包内入口路径
  * @param {string} adapterPackageDir 安装后的适配层包目录
  */
-export function assertBundledCorePath(corePath, adapterPackageDir) {
+export function assertBundledCorePath(corePath: string, adapterPackageDir: string): void {
 	const realCorePath = realpathSync(corePath);
 	const realAdapterDir = realpathSync(adapterPackageDir);
 	const bundledCoreDir = resolve(realAdapterDir, "node_modules", ...CORE.split("/"));

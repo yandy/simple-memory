@@ -5,7 +5,7 @@
 宿主提供的包（`@earendil-works/*`、`@deepseek-ai/*`、`typebox`）不得写进 `dependencies`：pi 加载扩展时
 会扫描并告警，装下来的副本还会旁路扩展加载器的模块映射，造成重复运行时模块。
 
-执行点是 `pnpm run check:host-deps`（CI 的 `test` job）：
+宿主依赖检查由 `pnpm run check` 执行（CI 的 `test` job）：
 
 - 源码 import 了宿主包，就必须在 `peerDependencies` 声明；
 - `typebox` 系按宿主约定用 `*`；
@@ -60,8 +60,8 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 
 执行点：
 
-- `pnpm run check:memory-core-deps`（`test` job）—— 静态检查上面的声明，以及开发期源码 / 构建期仓内 dist
-  两条解析路径和锁文件的 `link:../memory-core`。
+- `pnpm run check`（`test` job）—— 其中的 memory-core 依赖检查静态核对上面的声明，以及开发期源码 /
+  构建期仓内 dist 两条解析路径和锁文件的 `link:../memory-core`。
 - `pnpm run smoke:bundle`（`bundle-smoke` job；可带 `pi-memory` / `dsh-memory` 目录名只跑一个）—— 只打
   适配层 tarball，离线装进干净目录，断言 core 解析在适配层包内、版本精确等于仓内版本、能真读写。
 

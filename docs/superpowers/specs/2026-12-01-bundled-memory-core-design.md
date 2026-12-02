@@ -110,7 +110,7 @@ core 自身的 `prepublishOnly` 与 `prepack/postpack` 职责不变。适配层�
 
 ### D4：静态闸门改为约束 bundled 契约
 
-保留脚本名 `check:memory-core-deps`，修改其规则：
+memory-core 依赖静态检查由 `pnpm run check` 统一执行，其规则：
 
 - 每个适配层都必须声明 `dependencies[core] === "workspace:*"`；
 - `bundleDependencies` 必须且只需包含 core；宿主包不得借此进入 bundled 列表；
@@ -195,7 +195,7 @@ tarball 是安装时的快照。开发或修改代码后的重装必须重新构
 
 实现时先让新检查在旧清单或缺文件的 tarball 上失败，再接入新实现。至少验证：
 
-- 根 `typecheck`、`lint`、`test` 与三条静态检查；
+- 根 `check`、`typecheck`、`lint` 与 `test`；
 - 两个适配层的 `MEMORY_CORE_FROM_DIST=1` 测试；
 - pi/dsh tarball 的 bundled 文件、精确版本、LICENSE 与禁止文件清单；
 - 只给适配层 tarball 的干净目录**离线**安装，无 core override、无额外 core 安装；
