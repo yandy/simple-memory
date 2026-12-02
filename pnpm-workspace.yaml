@@ -3,9 +3,8 @@ packages:
   - memory-core
   - pi-memory
 
-# 适配层对 @yandy0725/memory-core 写的是 workspace:*，pnpm pack / publish 时会把它换成 workspace 里
-# memory-core/package.json 的精确版本；仓内必须链接到 workspace 里的那一份，bundled 依赖才不会指向别处
-# （开发走源码，见 docs/guides/dependencies.md）。显式写出来，别让默认值决定这件事。
+# 适配层对 @yandy0725/memory-core 写 workspace:*，打包时转换成当前 workspace 的精确版本。
+# 显式要求链接到仓内同一份 core，避免开发、构建与 bundled 发布物解析到不同副本。
 linkWorkspacePackages: true
 
 # pnpm 默认拒绝执行依赖的构建脚本，未评审的会直接让 install 失败（strictDepBuilds 默认 true）。
@@ -16,9 +15,3 @@ linkWorkspacePackages: true
 allowBuilds:
   '@google/genai': false
   protobufjs: false
-
-# pnpm 默认 minimumReleaseAge=1440（1 天），非严格模式下会把「太新」的版本自动写进
-# minimumReleaseAgeExclude —— 那是一个入库文件，等于每次发完 core 本地装一次就多一行噪声。
-# 自己的 scope 按定义可信，一次性排除；第三方依赖仍受这 1 天的门槛保护。
-minimumReleaseAgeExclude:
-  - '@yandy0725/*'

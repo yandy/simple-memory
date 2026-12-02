@@ -44,8 +44,6 @@ const DSH_FILES = [
 	...BUNDLED_CORE_FILES,
 ];
 
-const CORE_FILES = ["dist/index.js", "dist/index.d.ts", "src/index.ts", "README.md", "LICENSE"];
-
 interface TestPublishManifest {
 	[key: string]: unknown;
 	dependencies?: Record<string, string>;
@@ -79,21 +77,6 @@ test("合法的 pi tarball 通过", () => {
 
 test("合法的 dsh tarball 通过", () => {
 	assertPackManifest(packOf(DSH_FILES, bundledManifest()), "dsh-memory", CORE_VERSION);
-});
-
-test("合法的 core tarball 通过", () => {
-	assertPackManifest(packOf(CORE_FILES), "memory-core");
-});
-
-test("core 把 docs/ 打进 tarball 失败", () => {
-	assert.throws(() => assertPackManifest(packOf(plus(CORE_FILES, "docs/index.md")), "memory-core"), /docs\//);
-});
-
-test("core 缺 dist/index.d.ts 失败", () => {
-	assert.throws(
-		() => assertPackManifest(packOf(without(CORE_FILES, "dist/index.d.ts")), "memory-core"),
-		/dist\/index\.d\.ts/,
-	);
 });
 
 test("pi 缺 TS 入口 index.ts 失败", () => {
@@ -258,10 +241,9 @@ test("宿主包被带进 tarball 时失败", () => {
 	);
 });
 
-test("适配层缺 expectedCoreVersion 时失败", () => {
-	assert.throws(() => assertPackManifest(packOf(PI_FILES, bundledManifest()), "pi-memory"), /expectedCoreVersion/);
-});
-
-test("未知包名失败", () => {
-	assert.throws(() => assertPackManifest(packOf(CORE_FILES), "unknown-memory"), /unknown package/);
+test("memory-core 不再是合法 pack 合同", () => {
+	assert.throws(
+		() => assertPackManifest(packOf(PI_FILES, bundledManifest()), "memory-core", CORE_VERSION),
+		/unknown package/,
+	);
 });

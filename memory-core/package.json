@@ -1,5 +1,6 @@
 {
 	"name": "@yandy0725/memory-core",
+	"private": true,
 	"version": "2.5.1",
 	"description": "Harness-agnostic file-system memory layer: one memory = one Markdown file, a MEMORY.md index, two-level locking, snapshots, and the LLM orchestration around them.",
 	"license": "MIT",
@@ -27,9 +28,6 @@
 		"README.zh.md",
 		"LICENSE"
 	],
-	"publishConfig": {
-		"access": "public"
-	},
 	"keywords": [
 		"agent-memory",
 		"memory",
@@ -37,9 +35,6 @@
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"prepublishOnly": "pnpm run build",
-		"prepack": "node ../scripts/sync-license.ts",
-		"postpack": "node ../scripts/sync-license.ts --remove",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"typecheck": "tsc --noEmit",

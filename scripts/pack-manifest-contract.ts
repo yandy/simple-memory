@@ -1,16 +1,15 @@
 /**
  * 发布物内容的契约：给定一份 `pnpm pack --json` 清单，判断这个 tarball 是否真的能被装起来。
  *
- * 三个包各有一条契约，全部集中在这里；直接执行本文件时，CLI 只解析参数、读期望版本、
+ * 两个适配层各有一条契约，全部集中在这里；直接执行本文件时，CLI 只解析参数、读期望版本、
  * 调用本函数、打印结果，不维护第二份规则：
  *
- * - `memory-core`：发布的是编译产物，必须有 `dist/index.js` 与 `dist/index.d.ts`；
  * - `pi-memory`：以 TS 源码发布（pi 的扩展加载器剥类型），`pi.extensions` 指向的 `index.ts` 必须在，
  *   且必须真带 `.ts`；
  * - `dsh-memory`：以编译产物发布，`main`/`exports` 指向 `dist/index.js`，另外必须带
  *   `dsh.bundle.patch` 指向的 `cordis.patch.yml`。
  *
- * 两个适配层还要多一条：core 必须真的随包内置。多一层校验，是因为「开发机 / CI 的 workspace 链接
+ * core 是仓内私有依赖，必须真的随适配层内置。多一层校验，是因为「开发机 / CI 的 workspace 链接
  * 让扩展照样跑通」与「用户装到的 tarball 里没有 core」可以同时成立 —— 前者的绿灯会被误读成后者。
  *
  * 关于版本：pack 清单只有文件路径，没有文件内容，所以这里看不到 bundled core 自己的
@@ -45,15 +44,9 @@ interface PackContract {
 	atLeastOne?: string[];
 	forbiddenPrefixes: string[];
 	requiresTypeScriptSources?: boolean;
-	bundledCore: boolean;
 }
 
 const CONTRACTS: Record<string, PackContract | undefined> = {
-	"memory-core": {
-		required: ["dist/index.js", "dist/index.d.ts", "src/index.ts", "README.md", "LICENSE"],
-		forbiddenPrefixes: ["tests/", "docs/"],
-		bundledCore: false,
-	},
 	"pi-memory": {
 		// LICENSE 在 prepack 时由 scripts/sync-license.ts 从仓库根生成，不是提交的文件，
 		// 所以只有打一次 tarball 才能发现「脚本没跑 / 生成到别处」。
@@ -63,13 +56,11 @@ const CONTRACTS: Record<string, PackContract | undefined> = {
 		forbiddenPrefixes: ADAPTER_FORBIDDEN,
 		/** 以 TS 源码发布就必须真带 .ts：编译产物不存在于这个包里。 */
 		requiresTypeScriptSources: true,
-		bundledCore: true,
 	},
 	"dsh-memory": {
 		required: ["dist/index.js", "dist/index.d.ts", "cordis.patch.yml", "README.md", "package.json", "LICENSE"],
 		atLeastOne: ["src/"],
 		forbiddenPrefixes: ADAPTER_FORBIDDEN,
-		bundledCore: true,
 	},
 };
 
@@ -82,9 +73,9 @@ const tarballLabel = (pack: PackManifest, pkg: string): string => pack?.filename
  *
  * @param pack `pnpm pack --json` 解析后的完整清单
  * @param pkg 这份 tarball 属于哪个包
- * @param expectedCoreVersion 仓内 `memory-core/package.json` 的版本；适配层必填
+ * @param expectedCoreVersion 仓内 `memory-core/package.json` 的版本
  */
-export function assertPackManifest(pack: PackManifest, pkg: string, expectedCoreVersion?: string): void {
+export function assertPackManifest(pack: PackManifest, pkg: string, expectedCoreVersion: string): void {
 	const contract = CONTRACTS[pkg];
 	if (!contract) {
 		throw new Error(`unknown package: ${pkg}（已知：${Object.keys(CONTRACTS).join(", ")}）`);
@@ -112,7 +103,7 @@ export function assertPackManifest(pack: PackManifest, pkg: string, expectedCore
 		}
 	}
 
-	if (contract.bundledCore) assertBundledCore(pack, pkg, files, tarball, expectedCoreVersion);
+	assertBundledCore(pack, pkg, files, tarball, expectedCoreVersion);
 }
 
 /** 适配层专属：core 必须随包内置、版本与仓内一致、且不夹带别的 node_modules。 */
@@ -121,12 +112,8 @@ function assertBundledCore(
 	pkg: string,
 	files: string[],
 	tarball: string,
-	expectedCoreVersion?: string,
+	expectedCoreVersion: string,
 ): void {
-	if (typeof expectedCoreVersion !== "string" || expectedCoreVersion === "") {
-		throw new Error(`${pkg}: 校验 bundled core 需要 expectedCoreVersion（仓内 memory-core/package.json 的版本）`);
-	}
-
 	for (const path of BUNDLED_CORE_REQUIRED) {
 		if (!files.includes(path)) {
 			throw new Error(
@@ -189,7 +176,7 @@ function assertBundledCore(
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const [file, pkg] = process.argv.slice(2);
 	if (!file || !pkg) {
-		throw new Error("usage: node scripts/pack-manifest-contract.ts <pnpm-pack-json> <memory-core|pi-memory|dsh-memory>");
+		throw new Error("usage: node scripts/pack-manifest-contract.ts <pnpm-pack-json> <pi-memory|dsh-memory>");
 	}
 
 	const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -200,6 +187,5 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
 	assertPackManifest(pack, pkg, coreVersion);
 
 	const files = packedFilePaths(pack, file);
-	const bundled = pkg === "memory-core" ? "" : `, bundled ${CORE}@${coreVersion}`;
-	console.log(`${pack.filename}: ${files.length} files OK (${pkg}${bundled})`);
+	console.log(`${pack.filename}: ${files.length} files OK (${pkg}, bundled ${CORE}@${coreVersion})`);
 }
