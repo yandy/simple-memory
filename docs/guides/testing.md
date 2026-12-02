@@ -88,7 +88,7 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 （各有自己的报错文案）。
 
 随包发布的 README（`*/README*.md`）与 `dsh-memory/cordis.patch.yml` 是另一档：它们不跑代码测试（`code`
-仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、pack 清单契约要求它
+仍把 Markdown 当文档），但会打开 `artifact` —— 打包工具总把 README 打进 tarball、安装后文件契约要求它
 存在，`cordis.patch.yml` 同时在 `files`、`exports` 与 `dsh.bundle.patch` 里，删掉它们就是发一个坏包。
 
 `artifact` 是**显式清单**：新增顶层源目录或新的构建配置文件时必须加进去，否则打包与 bundled 冒烟会在相关
@@ -97,7 +97,7 @@ loadConfigMock.mockRejectedValueOnce(new Error("getAgentDir failed"));
 `bundle-smoke` 在 PR 与 main 上是同一条 job、同一套断言：它只打适配层 tarball 并在干净目录离线安装，core
 必须从包内解析（见 [architecture.md](./architecture.md) 的「仓内解析 vs 发布形态」），不需要用独立 core 安装
 或依赖覆盖冒充用户安装。Node 22.19.0 档只跑 `pi-memory`，Node 24 档跑 `pi-memory` 与 `dsh-memory`；两档都
-包含 pack 清单、真实解析路径、精确版本、store 读写与宿主入口检查。
+包含安装后文件契约、真实解析路径、精确版本、store 读写与宿主入口检查。
 
 `pnpm run check` 依次执行 LICENSE 单一来源、宿主依赖与 memory-core 依赖检查，只在 ubuntu 腿跑：这些
 检查与平台无关。

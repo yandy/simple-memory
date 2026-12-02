@@ -51,7 +51,7 @@ jobs:
               - "vitest.config.ts"
               - "*/vitest.config.ts"
               - "LICENSE"
-              # 随包发布的 README（打包工具总是把它们打进 tarball，pack 清单契约要求存在）。
+              # 随包发布的 README（打包工具总是把它们打进 tarball，安装后文件契约要求存在）。
               - "*/README*.md"
               # dsh bundle 的插入配置：同时在 files、exports 与 dsh.bundle.patch 里。
               - "dsh-memory/cordis.patch.yml"
@@ -117,7 +117,7 @@ jobs:
           MEMORY_CORE_FROM_DIST: "1"
 
   # 用户只安装适配层 tarball，core 必须来自同一份发布物的 bundled node_modules。
-  # 两档都执行 pack 清单断言、干净目录离线安装、真实解析路径、core 精确版本、store 读写与宿主入口检查；
+  # 两档都执行干净目录离线安装、安装后文件契约、真实解析路径、core 精确版本、store 读写与宿主入口检查；
   # pi 覆盖 engines 下限，dsh 只在符合其 Node 下限的 24 档运行。不访问 registry，也不安装独立 core tarball。
   bundle-smoke:
     needs: changes
