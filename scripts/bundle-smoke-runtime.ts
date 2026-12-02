@@ -1,7 +1,7 @@
 // 由 scripts/bundle-smoke.ts 拷进干净目录后执行。
 // 用法: node bundle-smoke-runtime.ts <expected-core-version> <package-label> <entry> <target>
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -13,6 +13,8 @@ type CoreModule = typeof import("@yandy0725/memory-core") & { coreEntry: string 
 type AdapterTarget = "pi-memory" | "dsh-memory";
 
 const CORE_DIR = join("node_modules", ...CORE.split("/"));
+
+const isFile = (path: string): boolean => existsSync(path) && statSync(path).isFile();
 
 /** 离线安装后的真实文件契约；不依赖 packer 的文件清单或发布 manifest。 */
 export function assertInstalledAdapterFiles(packageDir: string, target: AdapterTarget): void {
@@ -26,14 +28,16 @@ export function assertInstalledAdapterFiles(packageDir: string, target: AdapterT
 		...(target === "pi-memory" ? ["index.ts"] : ["dist/index.js", "dist/index.d.ts", "cordis.patch.yml"]),
 	];
 	for (const path of required) {
-		assert.ok(existsSync(join(packageDir, path)), `${target}: 安装后缺少 ${path}`);
+		assert.ok(isFile(join(packageDir, path)), `${target}: 安装后缺少文件 ${path}`);
 	}
 
-	const sources = readdirSync(join(packageDir, "src"), { recursive: true, encoding: "utf8" });
-	assert.ok(sources.length > 0, `${target}: 安装后的 src/ 为空`);
+	const srcDir = join(packageDir, "src");
+	const sources = readdirSync(srcDir, { recursive: true, encoding: "utf8" });
+	const sourceFiles = sources.filter((path) => isFile(join(srcDir, path)));
+	assert.ok(sourceFiles.length > 0, `${target}: 安装后的 src/ 没有文件`);
 	if (target === "pi-memory") {
 		assert.ok(
-			sources.some((path) => path.endsWith(".ts")),
+			sourceFiles.some((path) => path.endsWith(".ts")),
 			`${target}: 安装后的 src/ 没有任何 .ts 源码`,
 		);
 	}

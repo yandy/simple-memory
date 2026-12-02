@@ -75,6 +75,29 @@ test("dsh 的 src 为空时失败", (t) => {
 	assertFailure(packageDir, "dsh-memory", "src/");
 });
 
+test("目录不能冒充必需文件", (t) => {
+	const packageDir = fixture(t, "pi-memory");
+	for (const path of ["LICENSE", join(CORE_DIR, "dist", "index.d.ts")]) {
+		rmSync(join(packageDir, path));
+		mkdirSync(join(packageDir, path));
+		assertFailure(packageDir, "pi-memory", path);
+		rmSync(join(packageDir, path), { recursive: true, force: true });
+		write(packageDir, path);
+	}
+});
+
+test("目录项不算 src 文件", (t) => {
+	const pi = fixture(t, "pi-memory");
+	rmSync(join(pi, "src/config.ts"));
+	mkdirSync(join(pi, "src/empty.ts"));
+	assertFailure(pi, "pi-memory", "src/");
+
+	const dsh = fixture(t, "dsh-memory");
+	rmSync(join(dsh, "src/index.ts"));
+	mkdirSync(join(dsh, "src/empty"));
+	assertFailure(dsh, "dsh-memory", "src/");
+});
+
 test("适配层或 bundled core 携带 tests/docs 时失败", (t) => {
 	for (const target of ["pi-memory", "dsh-memory"] as const) {
 		const packageDir = fixture(t, target);
