@@ -23,33 +23,21 @@ jobs:
           cache: true
           require-lockfile: true
 
-      - name: Determine package directory
-        id: info
+      - name: Check release tag
         run: |
           TAG="${{ github.event.release.tag_name }}"
           case "$TAG" in
-            memory-core-v*)
-              echo "dir=memory-core" >> "$GITHUB_OUTPUT"
-              echo "name=@yandy0725/memory-core" >> "$GITHUB_OUTPUT"
-              ;;
-            pi-memory-v*)
-              echo "dir=pi-memory" >> "$GITHUB_OUTPUT"
-              echo "name=@yandy0725/pi-memory" >> "$GITHUB_OUTPUT"
-              ;;
+            pi-memory-v*) ;;
             *)
-              echo "unknown release tag: $TAG (expected memory-core-v* or pi-memory-v*)" >&2
+              echo "unknown release tag: $TAG (expected pi-memory-v*)" >&2
               exit 1
               ;;
           esac
 
-      # 适配层把 core 打进自己的 tarball，用户装到的 core 就是这一份发布物里的；发布顺序因此不再
-      # 约束两个包。发布前把 tarball 装进干净目录离线跑一遍，缺失的 bundled core 或版本不符在这里失败。
-      # core 不跑这一步：它没有 bundled 依赖，由自己的 prepublishOnly 构建。
-      # 参数不加 `--`：pnpm 会把脚本名之后的字面 `--` 也转发给脚本，而这份冒烟只接受适配层目录名。
+      # pi-memory 把当前工作区的 core 打进自己的 tarball。发布前把 tarball 装进干净目录离线跑一遍，
+      # 缺失的 bundled core、版本不符或运行时解析失败都在这里挡住。参数不加 `--`，避免 pnpm 转发它。
       - name: Verify the bundled adapter tarball
-        if: steps.info.outputs.dir != 'memory-core'
-        run: pnpm run smoke:bundle ${{ steps.info.outputs.dir }}
+        run: pnpm run smoke:bundle pi-memory
 
-      # memory-core 的 prepublishOnly 会先跑 build，所以 dist/ 不会来自过期产物。
       # --no-git-checks：release 事件检出的是 tag 上的分离 HEAD，pnpm 的「分支/远程」检查在这里没有意义。
-      - run: pnpm -F ${{ steps.info.outputs.name }} publish --provenance --access public --no-git-checks
+      - run: pnpm -F @yandy0725/pi-memory publish --provenance --access public --no-git-checks

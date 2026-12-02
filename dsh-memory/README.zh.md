@@ -4,7 +4,7 @@
 
 给 [`@deepseek-ai/dsh`](https://github.com/deepseek-ai/dsh)（基于 cordis 的宿主）的记忆插件，与
 `pi-memory` 读写**同一份**磁盘记忆。记忆逻辑全在
-[`@yandy0725/memory-core`](https://www.npmjs.com/package/@yandy0725/memory-core) 里，本插件只做宿主那一半：
+[`@yandy0725/memory-core`](https://github.com/yandy/simple-memory/tree/main/memory-core) 里，本插件只做宿主那一半：
 什么时候注入、怎么注册工具、调哪个模型、怎么扫会话日志。
 
 ## 安装

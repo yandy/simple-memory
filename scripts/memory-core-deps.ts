@@ -14,8 +14,8 @@
  * 4. **锁文件链接**：`pnpm-lock.yaml` 里适配层的 core 必须解析到 `link:../memory-core`，
  *    冻结安装不能装到 registry 上的另一份副本 —— 否则 `test-dist` 会安静地测那份副本。
  *
- * 用户安装时走的是第三条路：适配层 tarball 里内置的 core（bundled dist），由 pack 清单与
- * bundled 安装冒烟单独覆盖，不在本脚本里冒充。
+ * 用户安装时走的是第三条路：适配层 tarball 里内置的 core（bundled dist），由离线安装后的
+ * 文件契约与运行时冒烟单独覆盖，不在本脚本里冒充。
  *
  * 每条各自挡一种会静默通过的改法，所以都写成硬失败；错误文案里带上怎么改。
  *
@@ -32,38 +32,10 @@ const SOURCE_ENTRY = "../memory-core/src/index.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** 去掉 JSONC 的行注释与尾逗号，让手写注释的 tsconfig 也能被解析。 */
-function parseJsonc(text: string): unknown {
-	let out = "";
-	let inString = false;
-	let escaped = false;
-	for (let i = 0; i < text.length; i += 1) {
-		const char = text[i];
-		if (inString) {
-			out += char;
-			if (escaped) escaped = false;
-			else if (char === "\\") escaped = true;
-			else if (char === '"') inString = false;
-			continue;
-		}
-		if (char === '"') {
-			inString = true;
-			out += char;
-			continue;
-		}
-		if (char === "/" && text[i + 1] === "/") {
-			while (i < text.length && text[i] !== "\n") i += 1;
-			out += "\n";
-			continue;
-		}
-		out += char;
-	}
-	return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
-}
-
-function readJsonc(path: string): unknown {
+/** 仓内 package.json 与 tsconfig 都保持严格 JSON。 */
+function readJson(path: string): unknown {
 	try {
-		return parseJsonc(readFileSync(path, "utf8"));
+		return JSON.parse(readFileSync(path, "utf8"));
 	} catch (error: unknown) {
 		throw new Error(`无法解析 ${path}：${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -105,7 +77,7 @@ export function checkMemoryCoreDeps(): void {
 	for (const workspace of workspaces) {
 		const dir = join(repoRoot, workspace);
 		if (!existsSync(dir)) continue;
-		const pkg = readJsonc(join(dir, "package.json")) as AdapterPackage;
+		const pkg = readJson(join(dir, "package.json")) as AdapterPackage;
 		const label = pkg.name ?? workspace;
 		checked += 1;
 
@@ -149,22 +121,22 @@ export function checkMemoryCoreDeps(): void {
 		const tsconfig = join(dir, "tsconfig.json");
 		if (!existsSync(tsconfig)) {
 			problems.push(`${label}: 没有 tsconfig.json，无法把 "${CORE}" 指到仓内源码`);
-		} else if ((readJsonc(tsconfig) as TypeScriptConfig)?.compilerOptions?.paths?.[CORE]?.[0] !== SOURCE_ENTRY) {
+		} else if ((readJson(tsconfig) as TypeScriptConfig)?.compilerOptions?.paths?.[CORE]?.[0] !== SOURCE_ENTRY) {
 			problems.push(
 				`${label}: tsconfig.json 的 compilerOptions.paths["${CORE}"] 不是 ["${SOURCE_ENTRY}"]，` +
 					`typecheck 会去读 node_modules 里的 memory-core/dist（可能没 build、也可能是旧版本）。`,
 			);
 		}
 
-		// 3. 构建期：包 exports（对齐已发布的 dist），不跟源码。
+		// 3. 构建期：包 exports（对齐随适配层内置的 dist），不跟源码。
 		const buildConfig = join(dir, "tsconfig.build.json");
 		if (
 			existsSync(buildConfig) &&
-			(readJsonc(buildConfig) as TypeScriptConfig)?.compilerOptions?.paths?.[CORE] !== undefined
+			(readJson(buildConfig) as TypeScriptConfig)?.compilerOptions?.paths?.[CORE] !== undefined
 		) {
 			problems.push(
 				`${label}: tsconfig.build.json 继承来的 paths 把 "${CORE}" 指向了 "${SOURCE_ENTRY}"。` +
-					`构建必须经包 exports 解析 dist（写成 "paths": {}），否则产物可能对着比 registry 上更新的源码编出来。`,
+					`构建必须经包 exports 解析仓内 dist（写成 "paths": {}），否则产物会绕过 test-dist 验证的解析路径。`,
 			);
 		}
 	}

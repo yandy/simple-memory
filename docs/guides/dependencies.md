@@ -33,7 +33,8 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 
 ## `@yandy0725/memory-core`：源码 / 仓内 dist / bundled dist
 
-适配层把 core 当作工作区依赖，并在发布时把当前工作区的那一份内置进 tarball。三条解析路径互不冒充：
+core 是 private 的内部 workspace 包，不是仓外安装入口。适配层把当前工作区的那一份内置进 tarball；
+三条解析路径互不冒充：
 
 | 时机 | 解析到 | 由什么保证 |
 |------|--------|----------------|
@@ -51,9 +52,9 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 - 两个适配层现有的 `prepack` 先构建仓内 core 再同步 LICENSE：手工 `pnpm pack`、`smoke:bundle` 与
   `pnpm publish` 共用同一条路径，不依赖调用者记得先去别的目录 build（`--ignore-scripts` 会跳过它们，
   那不是认可的打包/发布路径）。
-- 构建配置不得继承源码别名，否则产物会对着比 registry 更新的源码编出来。
-- 内置 core 的版本必须与仓内 `memory-core/package.json` 一致；core 有新内容就必须用新版本号，但**不要求
-  立即发布**（见 [release.md](./release.md) 的「版本身份」）。
+- 构建配置不得继承源码别名，否则会绕过仓内 dist 契约，让 `test-dist` 无法覆盖实际构建路径。
+- `memory-core/package.json` 的 `version` 是 workspace 打包元数据：打包器把 `workspace:*` 转换成这个精确版本，
+  pack 与 bundled 冒烟用它核对内置的确是当前工作区那一份；core 不独立发布。
 
 单宿主策略键不进 core 的配置契约：像 `dream.nudgeAfterSessions` 只属于 pi 的配置；`sync.pushDebounceMs`
 因为在两个宿主上都有消费者（写入后去抖发布）才能进 `MemoryConfig`，而退出兜底的推送不设键。
@@ -69,7 +70,6 @@ schemastery `Config`（那需要运行时 import），行 config 由 `src/row-co
 
 ## 依赖自动更新
 
-`.github/dependabot.yml` 周更、限 5 个 PR、dev 依赖 minor/patch 成组；刻意的 `ignore` 只有三类：
-`@earendil-works/*`、`@deepseek-ai/*`（都钉精确版本，见上）与 `@yandy0725/memory-core`（适配层声明的是
-`workspace:*` 并内置当前工作区的 core，core 另走独立发布，自动 PR 抬高范围只会打断这条链路）。要动这些
-版本走独立变更，顺手删 `ignore` 条目不算。
+`.github/dependabot.yml` 周更、限 5 个 PR、dev 依赖 minor/patch 成组；刻意的 `ignore` 只有两类：
+`@earendil-works/*` 与 `@deepseek-ai/*`（都钉精确版本，见上）。要动这些版本走独立变更，顺手删 `ignore`
+条目不算。core 是内部 `workspace:*` 依赖，不需要 registry 更新 PR，也没有专用 ignore。

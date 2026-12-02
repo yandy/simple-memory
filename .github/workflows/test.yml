@@ -51,7 +51,7 @@ jobs:
               - "vitest.config.ts"
               - "*/vitest.config.ts"
               - "LICENSE"
-              # 随包发布的 README（打包工具总是把它们打进 tarball，pack 清单契约要求存在）。
+              # 随包发布的 README（打包工具总是把它们打进 tarball，安装后文件契约要求存在）。
               - "*/README*.md"
               # dsh bundle 的插入配置：同时在 files、exports 与 dsh.bundle.patch 里。
               - "dsh-memory/cordis.patch.yml"
@@ -117,32 +117,18 @@ jobs:
           MEMORY_CORE_FROM_DIST: "1"
 
   # 用户只安装适配层 tarball，core 必须来自同一份发布物的 bundled node_modules。
-  # 在干净目录里离线安装两个适配层，再核对真实解析路径、core 精确版本、store 读写与宿主入口；
-  # 不访问 registry，也不以仓内 core tarball 或依赖覆盖制造第二条解析路径。
+  # 两档都执行干净目录离线安装、安装后文件契约、真实解析路径、core 精确版本、store 读写与宿主入口检查；
+  # pi 覆盖 engines 下限，dsh 只在符合其 Node 下限的 24 档运行。不访问 registry，也不安装独立 core tarball。
   bundle-smoke:
-    needs: changes
-    if: needs.changes.outputs.artifact == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3
-        with:
-          runtime: node@24
-          cache: true
-          require-lockfile: true
-      - run: pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
-      - run: pnpm run smoke:bundle
-
-  # 22.19.0 是 memory-core 的 engines 下限（与 pi 宿主 1.5.0 一致），24 是开发版本；
-  # 两档都原生支持类型擦除，所以清单断言与影子探针在两边都跑。
-  # 这个 job 只验证运行时形状，不跑 vitest。
-  pack-smoke:
     needs: changes
     if: needs.changes.outputs.artifact == 'true'
     strategy:
       matrix:
-        node: ["22.19.0", "24"]
+        include:
+          - node: "22.19.0"
+            targets: pi-memory
+          - node: "24"
+            targets: pi-memory dsh-memory
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -152,26 +138,5 @@ jobs:
           runtime: node@${{ matrix.node }}
           cache: true
           require-lockfile: true
-      - run: pnpm -F @yandy0725/memory-core run build
-      # `pnpm pack --json` 的 stdout 会混入生命周期脚本的输出，pack-json.ts 按「取最后一段 JSON」
-      # 解析，所以重定向到文件。
-      - run: pnpm -C memory-core pack --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack.json"
-      - name: Assert the tarball carries dist and types, and no tests
-        run: node scripts/pack-manifest-contract.ts "$RUNNER_TEMP/pack.json" memory-core
-      # pi-memory 以 TS 源码发布（`pi.extensions` 指向 index.ts），它是用户真正装的那个包；
-      # 少带 index.ts 或 src/，装上就是个加载不起来的扩展，而别的 job 全绿。
-      - run: pnpm -C pi-memory pack --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack-pi.json"
-      - name: Assert the pi-memory tarball carries its TS entry point and sources
-        run: node scripts/pack-manifest-contract.ts "$RUNNER_TEMP/pack-pi.json" pi-memory
-      # 必须在干净目录内执行 smoke：Node 的 ESM 解析跟随脚本位置，从仓库根执行会命中仓库自己的
-      # workspace 符号链接（→ memory-core/dist），tarball 是空包也照样绿。
-      # 探针也是 .ts，两档都跑在 engines 下限（22.19.0）与开发版本（24）上，两者都原生支持类型擦除。
-      # XDG_DATA_HOME 指向临时目录：defaultMemoryRoot() 在模块加载时求值，不设就会往真实数据根写。
-      - name: Install the tarball into a clean directory and run the smoke
-        run: |
-          mkdir -p "$RUNNER_TEMP/smoke"
-          cd "$RUNNER_TEMP/smoke"
-          pnpm init > /dev/null
-          pnpm add --ignore-scripts "$RUNNER_TEMP"/yandy0725-memory-core-*.tgz
-          cp "$GITHUB_WORKSPACE/scripts/pack-smoke.ts" .
-          XDG_DATA_HOME="$RUNNER_TEMP/xdg" node pack-smoke.ts
+      - run: pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
+      - run: pnpm run smoke:bundle ${{ matrix.targets }}

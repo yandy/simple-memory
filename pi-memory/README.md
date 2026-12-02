@@ -98,7 +98,7 @@ Full tool and argument reference: [tool reference](https://github.com/yandy/simp
 The default root is `$XDG_DATA_HOME/simple-memory` on Linux and macOS (`~/.local/share/simple-memory` when
 `XDG_DATA_HOME` is unset or relative) and `%LOCALAPPDATA%\simple-memory` on Windows. The disk format (entry
 frontmatter, `MEMORY.md`, `.lock`, `.backups/`) is defined by
-[memory-core](https://www.npmjs.com/package/@yandy0725/memory-core); `memoryDir` overrides the root, but
+[memory-core](https://github.com/yandy/simple-memory/tree/main/memory-core); `memoryDir` overrides the root, but
 it is per-harness configuration — with dsh, override it to the same value on that side too.
 
 **The index is frozen for the whole session**: memories written this session appear in the system prompt

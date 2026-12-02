@@ -4,7 +4,7 @@ English | [中文](./README.zh.md)
 
 Memory plugin for [`@deepseek-ai/dsh`](https://github.com/deepseek-ai/dsh) (a cordis-based host) that
 reads and writes the **same** on-disk memory as `pi-memory`. All the memory logic lives in
-[`@yandy0725/memory-core`](https://www.npmjs.com/package/@yandy0725/memory-core); this plugin only does the
+[`@yandy0725/memory-core`](https://github.com/yandy/simple-memory/tree/main/memory-core); this plugin only does the
 host half: when to inject, how to register the tool, which model to call, how to scan session logs.
 
 ## Install
