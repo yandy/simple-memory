@@ -12,6 +12,9 @@
 		"directory": "pi-memory"
 	},
 	"type": "module",
+	"engines": {
+		"node": ">=22.19.0"
+	},
 	"dependencies": {
 		"@yandy0725/memory-core": "workspace:*"
 	},
