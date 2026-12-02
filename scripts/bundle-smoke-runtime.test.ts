@@ -111,9 +111,12 @@ test("适配层或 bundled core 携带 tests/docs 时失败", (t) => {
 
 test("适配层夹带其它依赖时失败", (t) => {
 	const packageDir = fixture(t, "pi-memory");
-	for (const path of [join("node_modules", "@earendil-works", "pi-ai"), join("node_modules", "extra")]) {
+	for (const [path, evidence] of [
+		[join("node_modules", "@earendil-works", "pi-ai"), "pi-ai"],
+		[join("node_modules", "extra"), "extra"],
+	]) {
 		write(packageDir, join(path, "package.json"));
-		assertFailure(packageDir, "pi-memory", path);
+		assertFailure(packageDir, "pi-memory", evidence);
 		rmSync(join(packageDir, path), { recursive: true, force: true });
 	}
 });
