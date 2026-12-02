@@ -93,7 +93,7 @@ for (const target of selected) {
 	for (const script of ["bundle-smoke-runtime.ts", "bundled-core-path.ts", "memory-core-deps-policy.ts"]) {
 		copyFileSync(join(repoRoot, "scripts", script), join(installDir, script));
 	}
-	const reported = run("node", [join(installDir, "bundle-smoke-runtime.ts"), coreVersion, label, entry], {
+	const reported = run("node", [join(installDir, "bundle-smoke-runtime.ts"), coreVersion, label, entry, target], {
 		cwd: installDir,
 		// core 的默认数据根在模块加载时求值；每个适配层使用独立的临时 XDG 数据根。
 		env: { ...process.env, XDG_DATA_HOME: join(work, "xdg") },
