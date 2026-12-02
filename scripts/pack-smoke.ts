@@ -1,6 +1,6 @@
 // 在「只装了 @yandy0725/memory-core tarball」的干净目录里执行（脚本必须在该目录内运行）。
 //
-// Node 的 ESM 解析跟随**脚本自身位置**，不是 cwd。从仓库根执行 `<repo>/scripts/pack-smoke.mjs`
+// Node 的 ESM 解析跟随**脚本自身位置**，不是 cwd。从仓库根执行 `<repo>/scripts/pack-smoke.ts`
 // 会命中仓库自己的 `node_modules`（workspace 符号链接 → `memory-core/dist`），于是 tarball
 // 哪怕是空包也照样绿。CI 因此把本文件拷进干净目录再跑。
 //
@@ -12,12 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import {
-	DEFAULT_CONFIG,
-	MemoryStore,
-	defaultMemoryRoot,
-	resolveMemoryDir,
-} from "@yandy0725/memory-core";
+import { DEFAULT_CONFIG, MemoryStore, defaultMemoryRoot, resolveMemoryDir } from "@yandy0725/memory-core";
 
 const installer = process.cwd();
 for (const hostPkg of ["@earendil-works", "typebox"]) {
@@ -52,8 +47,8 @@ const store = new MemoryStore({
 	lock: DEFAULT_CONFIG.lock,
 });
 
-await store.addEntry({ name: "smoke", description: "pack smoke", body: "written by scripts/pack-smoke.mjs" });
+await store.addEntry({ name: "smoke", description: "pack smoke", body: "written by scripts/pack-smoke.ts" });
 assert.equal((await store.listEntries()).length, 1);
-assert.equal((await store.readEntry("smoke"))?.body.trim(), "written by scripts/pack-smoke.mjs");
+assert.equal((await store.readEntry("smoke"))?.body.trim(), "written by scripts/pack-smoke.ts");
 assert.match(await store.readIndex(), /^- \[smoke\]\(.+\.md\) — pack smoke$/m);
 console.log(`pack-smoke OK: ${memoryDir}`);

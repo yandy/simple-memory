@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * 与 `scripts/check-host-deps.mjs` 同口径的四条 import 正则，外加裸的副作用 import
+ * 与 `scripts/host-deps.ts` 同口径的四条 import 正则，外加裸的副作用 import
  * （`import "pkg";` 没有 `from`，前三条都看不见它，而它同样会把宿主运行时拉进来）。
  */
 const IMPORT_PATTERNS = [
@@ -30,7 +30,7 @@ const IMPORT_PATTERNS = [
 
 const ALLOWED_IN_TESTS = new Set(["vitest"]);
 
-/** 参与扫描的源码扩展名（与 `check-host-deps.mjs` 的 `SOURCE_EXTENSIONS` 一致）。 */
+/** 参与扫描的源码扩展名（与 `scripts/host-deps.ts` 的 `SOURCE_EXTENSIONS` 一致）。 */
 const SOURCE_EXTENSIONS = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
 /**

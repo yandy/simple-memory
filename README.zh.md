@@ -21,9 +21,9 @@
 pi install npm:@yandy0725/pi-memory
 ```
 
-用 dsh：见 [dsh-memory](./dsh-memory) 的两条构建 / 安装命令。
+用 dsh：见 [dsh-memory](./dsh-memory) 的构建 / 打包 / 安装命令。
 
-`memory-core` 不用单独装，两个适配层会依赖它。
+`memory-core` 不用单独装：两个适配层的发布物里各自带着从本工作区构建的那一份。
 
 ## 记忆存在哪
 
@@ -65,10 +65,11 @@ compaction 或下一个会话。见[为什么索引要冻结](./docs/reference/p
 
 ```sh
 pnpm install                   # 根 + 三个 workspace
+pnpm run check                 # LICENSE、宿主依赖与 core 依赖闸门
 pnpm test                      # 三个包的测试
 pnpm run typecheck && pnpm run lint
-pnpm -F @yandy0725/memory-core run build   # dist/（ESM + .d.ts + maps）
-pnpm run smoke:registry        # 需要先 build：从 registry 拉 core 验证发布形态
+pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # core + dsh 的 dist/
+pnpm run smoke:bundle          # 打包两个内置 core 的适配层并离线安装验收
 ```
 
 MIT

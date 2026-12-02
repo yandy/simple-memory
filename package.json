@@ -1,18 +1,18 @@
 {
 	"name": "simple-memory",
 	"private": true,
+	"type": "module",
 	"license": "MIT",
 	"packageManager": "pnpm@12.23.0",
 	"scripts": {
-		"test": "pnpm -r --workspace-concurrency=1 --if-present run test",
-		"typecheck": "pnpm -r --workspace-concurrency=1 --if-present run typecheck",
+		"test": "pnpm run test:scripts && pnpm -r --workspace-concurrency=1 --if-present run test",
+		"test:scripts": "node --test scripts/*.test.ts",
+		"typecheck": "pnpm run typecheck:scripts && pnpm -r --workspace-concurrency=1 --if-present run typecheck",
+		"typecheck:scripts": "tsc -p scripts/tsconfig.json",
 		"lint": "pnpm -r --workspace-concurrency=1 --if-present run lint",
 		"format": "pnpm -r --workspace-concurrency=1 --if-present run format",
-		"check:host-deps": "node scripts/check-host-deps.mjs",
-		"check:license": "node scripts/assert-license-source.mjs",
-		"check:memory-core-deps": "node scripts/check-memory-core-deps.mjs",
-		"smoke:registry": "node scripts/registry-smoke.mjs",
-		"smoke:workspace": "node scripts/registry-smoke.mjs --workspace-core"
+		"check": "node scripts/check.ts",
+		"smoke:bundle": "node scripts/bundle-smoke.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.8",

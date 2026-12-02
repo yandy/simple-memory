@@ -1,0 +1,12 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"allowImportingTsExtensions": true,
+		"noEmit": true,
+		"types": ["node"],
+		"paths": {
+			"@yandy0725/memory-core": ["../memory-core/src/index.ts"]
+		}
+	},
+	"include": ["**/*.ts"]
+}

@@ -7,42 +7,49 @@
 trusted publishing：workflow 里**没有任何 token**（`id-token: write` + 仓库在 npmjs 上配置的 trusted
 publisher），所以也不需要 `actions/setup-node` 的 `registry-url`。
 
-## 顺序：`memory-core` 必须在 `pi-memory` 之前
+`memory-core` 的发布物由它自己的 `prepublishOnly: pnpm run build` 构建。`pi-memory` 与 `dsh-memory` 在
+publish 之前先跑一次 bundled 冒烟（`pnpm run smoke:bundle <包目录>`），把这一版 tarball 装进干净目录离线
+验一遍：core 必须在包内、版本与仓内一致、能真读写。
 
-`pi-memory` 与 `dsh-memory` 的 `dependencies` 必须指向**当前 `memory-core` 的版本范围**：
-`memory-core/package.json` 的 `version` 是唯一真相源，**本文件不复制这个数字** —— 发新 core 时只 bump
-版本与范围，不需要回来改文档。下面写的 `<新版本号>` 一律替换成实际要发的版本。
+## 两个包各自独立发布
 
-适配层 import 的每个 core 导出都必须存在于它声明的范围里：core 新增公开导出时，先发 core、再把适配层的
-`dependencies` 抬到包含它的版本，否则 `registry-smoke` 会在 ESM 层报「没有这个导出」（见下文两种失败形态）。
+`memory-core` 与 `pi-memory` 各自创建 Release、各自发布，互不等待。适配层 tarball 携带的就是本次工作区
+构建的 core（`bundleDependencies`），用户只装适配层即可运行，安装器不需要也不应该去 registry 上补这份
+依赖。因此：
 
-- **core 不在 registry 上就发 `pi-memory`，得到的是一个装不上的包**：用户会拿到
-  `No matching version found for @yandy0725/memory-core@<范围>`。
-- 反过来安全：只发 core、不发 `pi-memory`，不影响任何现有用户。
-- **只要 workspace 的 `memory-core` 版本没有满足适配层声明的范围，仓内安装就找不到它**：
-  `No matching version found for @yandy0725/memory-core@<范围> inside the workspace`。本地/PR 阶段的
-  闸门看的是 workspace 版本与范围，与 core 是否已发布无关；把 workspace 版本升到该范围后，安装走的
-  是 workspace 链接。
-- 锁文件不记 workspace 包自身的版本：只改 `memory-core/package.json` 的 `version` 不会产生
-  `pnpm-lock.yaml` 的 diff；改适配层的依赖范围则会（`specifier` 要重新记），那时两个文件一起提交。
-- **registry 安装是另一道门**：用户与 `registry-smoke` 只会从 registry 解析，所以还必须先把该版本
-  真正发布；否则同一条 `notarget` 会在干净目录里重现。不能靠放宽范围或改锁绕过任何一道。
+- 发布某个包之前，只需要把**这个包自己**的代码、类型、lint、测试与对应冒烟跑绿；
+- 不需要等另一个包在 registry 上可见，也没有「另一个包没上架就让 main 变红」的闸门；
+- core 的公共身份不变：仓外直接使用者仍然单独安装、单独升级 `@yandy0725/memory-core`。
+
+## 版本身份：core 有新内容就必须换版本号
+
+core 的版本号标识的是「这份内容」，不是「已经发布」：
+
+- 只改适配层、core 内容不变：不动 core 的版本号。
+- 适配层要携带尚未公开发布的 core 变更：先在仓内 bump `memory-core/package.json` 到新的未发布版本，再让
+  适配层携带它。**bump 不等于必须立刻 publish** —— 可以先发带新 core 的适配层，core 稍后独立发布。
+- 同一个 core 版本后来公开发布时，内容必须与已经随适配层发布的那一份一致；core 内容之后再变，就再 bump。
+- 不允许用已发布的版本号携带不同内容：同号不同产物会让仓外使用者、适配层内置的那一份与 registry 上的
+  那一份悄悄分叉。
+- 只改 workspace 包自己的 `version` 不产生 `pnpm-lock.yaml` 的 diff；改 `workspace:*` 之类的依赖声明则要
+  把锁文件一起提交。
+
+本文件不复制当前版本号：`memory-core/package.json` 是唯一真相源，下面写的 `<新版本号>` 一律替换成实际要发的
+版本。
 
 ## 步骤
 
-### 0. 先发 `memory-core` 的新版本
+### 发 `memory-core`
 
 ```bash
 # 1. 改 core 的版本号（直接编辑；`pnpm version` 是 change-intent 发布流，不是 npm version 语义）
-#    不动 pi-memory 的版本号；适配层的依赖范围留在下一步
 $EDITOR memory-core/package.json
 git add memory-core/package.json
 git commit -m "memory-core v<新版本号>"
 COMMIT=$(git rev-parse HEAD)
 
-# 2. 此刻 workspace 版本已满足适配层声明的范围；安装验证的是本地 workspace 链接，
-#    与 registry 上有没有这一版无关（只改版本号不会产生锁文件 diff）
-pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test
+# 2. 全量校验；tarball 形状由 CI 的 pack-smoke 覆盖（engines 下限与 24 两档的清单契约 + 干净目录运行时探针）
+pnpm install --frozen-lockfile && pnpm run check && pnpm run typecheck && pnpm run lint && pnpm test
 git push origin main
 
 # 3. 创建 GitHub Release（gh 自动创建 tag；--target 必须是完整 SHA）
@@ -50,21 +57,22 @@ gh release create memory-core-v<新版本号> --target "$COMMIT" \
   --title "memory-core v<新版本号>" --notes ""
 ```
 
-然后按下面「验收」一节确认该版本在 registry 上真的可查、latest 已翻过去、shasum 对得上。
+然后按「验收」一节确认该版本在 registry 上真的可查、latest 已翻过去、shasum 对得上。
 
-### 1. 再发 `pi-memory`（必须等上一步验收通过）
+### 发 `pi-memory`
 
 ```bash
-# 1. 升 pi-memory 版本并提交（范围没变时只动一个文件）
+# 1. 升 pi-memory 版本并提交
 $EDITOR pi-memory/package.json
 git add pi-memory/package.json
 git commit -m "pi-memory v<新版本号>"
 COMMIT=$(git rev-parse HEAD)
 
-# 2. 全量校验 + 运行时解析闸门（这一次会真的从 registry 装 core 的声明版本）
-pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test
+# 2. 全量校验 + bundled 运行时闸门
+#    只打适配层 tarball，离线安装，断言解析到的 core 在包内且版本与仓内一致
+pnpm install --frozen-lockfile && pnpm run check && pnpm run typecheck && pnpm run lint && pnpm test
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build
-pnpm run smoke:registry pi-memory
+pnpm run smoke:bundle pi-memory
 
 # 3. 推送并创建 Release
 git push origin main
@@ -72,43 +80,11 @@ gh release create pi-memory-v<新版本号> --target "$COMMIT" \
   --title "pi-memory v<新版本号>" --notes ""
 ```
 
-`memory-core` 带 `prepublishOnly: pnpm run build`，所以发布前一定会重新构建 `dist/`；不要提交 `dist/`。
-
-## `workspace-smoke`（PR）与 `registry-smoke`（main）
-
-PR 的 `workspace-smoke` 把 core 与适配层各自的**仓内 tarball** 装进干净目录，并用 overrides 把 core 钉在仓内 tarball 上（否则适配层的 caret 范围会解析到 registry 上的版本），验证发布形态与实际解析；
-它会在输出里明确写「registry 路径未验证」，因此 core 尚未发布时也能把代码、打包和仓内依赖问题先测出来，
-不需要为了跑 CI 临时发版。
-
-`registry-smoke` 把适配层的 tarball 装进干净目录、**从 registry** 拉 core 再 `import` 入口，只在 main 上跑。
-所以当核心的新版本还没发布时，这条路径**客观上无法验证**，也不会用 workspace 的结果冒充。脚本按
-「声明的范围在 registry 上存不存在」与「适配层自己是否已发布」分三种情形：
-
-- **适配层已发布、而 `dependencies` 里的 core 范围在 registry 上不存在** → **硬失败**。两种形态：
-  - 范围整个不存在：`No matching version found for @yandy0725/memory-core@<范围>`；
-  - 适配层已经 import 了新版 core 才有的导出：`SyntaxError: The requested module
-    '@yandy0725/memory-core' does not provide an export named '<导出名>'`。
-  两种都是发布前的**闸门**，唯一的修法是发 core 并抬范围：不许降低依赖范围、跳过 job 或删掉 `import`。
-- **发布进行中**（核心范围在 registry 上查不到，**且**适配层自己声明的版本也未发布）→ `::notice::` 跳过，
-  不报错。不要把它当成代码错，也不要把跳过看成验证通过。
-- **范围在 registry 上查得到** → 真装一遍，并断言解析到的 core 带声明的版本范围。
-
-因此顺序固定为：先发 core → 在 registry 上确认新版本可查 → 再升 `pi-memory` 版本并发布。在 core 的新版本
-上架之前，main 的 `registry-smoke` job 会一直是红的（硬失败），那是闸门在正常工作；PR 则先由
-`workspace-smoke` 验证仓内 tarball，不以它为借口跳过发布后的 registry 验收。
-
-发完 core 之后，***在同一条合并提交的 workflow 上重跑***，那一次它会真的装一遍：
-
-```bash
-gh run rerun <run-id> --failed
-```
-
-由「失败 / 跳过」变成「通过」之后，再按上面的步骤发 `pi-memory`。顺序不能反：先 `memory-core`，后
-`pi-memory`（后者依赖前者的新版本）。
+`dsh-memory` 目前是 `private: true`，不发 Release；它的 bundled 契约由 CI 的 `bundle-smoke` 覆盖。
 
 ## 验收：不要只看 workflow 绿
 
-npm 的 publish 成功不等于 registry 立刻可查（会先返回「being processed」）。按这三步确认：
+npm 的 publish 成功不等于 registry 立刻可查（会先返回「being processed」）。`memory-core` 按这三步确认：
 
 ```bash
 # 1. 把 <新版本号> 换成刚发的版本，轮询版本文档到 200
@@ -120,14 +96,23 @@ node -e 'console.log(require("/tmp/v.json").dist.shasum)'
 curl -s https://registry.npmjs.org/@yandy0725%2Fmemory-core | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)["dist-tags"]))'
 ```
 
+`pi-memory` 的发布物形态由发布前的 bundled 冒烟把关；发布后不再要求从公共 registry 装回实际版本验收。
+pi 的 bundled 内容由 `smoke:bundle` 在打包阶段、发布前与 PR/main 的 CI 中验证：core 必须在包内、版本与仓内
+一致、能真读写。
+
+core 自己的 registry 版本、shasum 与 latest 验收仍按上面的独立流程执行。
+
 ## 注意事项
 
 - LICENSE 不需要手工准备：`prepack` 会从仓库根复制进包目录（`postpack` 删掉），见
-  [architecture.md](./architecture.md) 的「LICENSE 只有根目录一份」。`pnpm publish --ignore-scripts`
-  会跳过它 —— 那样发出去的包没有许可证文本。
+  [architecture.md](./architecture.md) 的「LICENSE 只有根目录一份」。适配层的 `prepack` 还负责构建仓内
+  core —— `pnpm publish --ignore-scripts` 会把这两件事一起跳过，发出去的包既没有许可证文本、内置 core 也
+  可能没有 `dist/`。
 - `pnpm version` 是 change-intent 发布流，**不要**用它 bump 单包版本号；直接改 `package.json` 的
   `version`，然后手动提交。
-- 只改版本号时只 add `package.json`；改适配层的依赖范围时同时 add `pnpm-lock.yaml`。
+- 只改版本号时只 add `package.json`；改依赖声明时同时 add `pnpm-lock.yaml`。
+- `pnpm run smoke:bundle` 的参数是包目录名（`pi-memory` / `dsh-memory`，省略表示两个都跑），不要写成
+  `-- pi-memory`：pnpm 会把字面 `--` 一起转给脚本，而脚本只接受目录名。
 - `gh release create` 会自动创建对应名称的 tag，无需手动 `git tag`。
 - `--target` 指定 tag 指向的 commit，**必须给完整 SHA**（缩写会失败，报错信息还会误导成 tag 非法）。
 - tag 格式必须带包名前缀（`memory-core-v1.0.0`），不能是 `v1.0.0`：`publish.yml` 靠 tag 前缀判断发哪个 workspace。

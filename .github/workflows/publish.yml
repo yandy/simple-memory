@@ -42,13 +42,14 @@ jobs:
               ;;
           esac
 
-      # 顺序闸门：pi-memory 的 dependencies 指向 @yandy0725/memory-core 的当前范围。
-      # core 不在 registry 上就发 pi-memory，用户装到的是一个无法解析依赖的包。
-      - name: Assert the cross-package dependency is already on the registry
-        run: node scripts/assert-publish-order.mjs "${{ steps.info.outputs.dir }}"
+      # 适配层把 core 打进自己的 tarball，用户装到的 core 就是这一份发布物里的；发布顺序因此不再
+      # 约束两个包。发布前把 tarball 装进干净目录离线跑一遍，缺失的 bundled core 或版本不符在这里失败。
+      # core 不跑这一步：它没有 bundled 依赖，由自己的 prepublishOnly 构建。
+      # 参数不加 `--`：pnpm 会把脚本名之后的字面 `--` 也转发给脚本，而这份冒烟只接受适配层目录名。
+      - name: Verify the bundled adapter tarball
+        if: steps.info.outputs.dir != 'memory-core'
+        run: pnpm run smoke:bundle ${{ steps.info.outputs.dir }}
 
       # memory-core 的 prepublishOnly 会先跑 build，所以 dist/ 不会来自过期产物。
-      # 顺序约束：pi-memory 的 dependencies 指向当前 memory-core 的范围，core 不在 registry 上就发
-      # pi-memory，用户会装不上。见 docs/guides/release.md。
       # --no-git-checks：release 事件检出的是 tag 上的分离 HEAD，pnpm 的「分支/远程」检查在这里没有意义。
       - run: pnpm -F ${{ steps.info.outputs.name }} publish --provenance --access public --no-git-checks

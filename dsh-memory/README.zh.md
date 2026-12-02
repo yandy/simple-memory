@@ -9,13 +9,18 @@
 
 ## 安装
 
+从仓库根目录构建并打包适配层，再安装生成的 tarball：
+
 ```sh
 pnpm -F @yandy0725/memory-core -F @yandy0725/dsh-memory run build   # 顺序不能反：本包 build 解析 core 的 dist/
-dsh plugin --profile web add file:/abs/path/to/dsh-memory
+PACK_DIR=$(mktemp -d)
+pnpm -C dsh-memory pack --pack-destination "$PACK_DIR"
+dsh plugin --profile web add "$PACK_DIR"/*.tgz
 ```
 
-装完重启 dsh。`file:` 安装是**拷贝**，所以改完代码要重跑 `dsh plugin … add` 才会生效。本包目前
-`private: true`、版本 `0.0.0`，发布后 `<spec>` 换成 `@yandy0725/dsh-memory`。
+装完重启 dsh。必须安装 tarball，**不能直接安装源码目录**：目录安装不会执行 pack 生命周期，因而没有 bundled core。
+改完代码后要重新构建、pack 一个新 tarball，再跑同一条 `dsh plugin … add`；只重建 `dist/` 不会更新已安装的副本。
+本包保持 `private: true`，本地 tarball 是受支持的安装来源。
 
 卸载：`dsh plugin --profile web remove @yandy0725/dsh-memory`。
 

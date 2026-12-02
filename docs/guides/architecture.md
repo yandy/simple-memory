@@ -87,22 +87,26 @@ blob 并算 sha256（`ls-tree` 给的是 sha1，不同源），`read()` 复用�
 ## 仓内解析 vs 发布形态
 
 开发与测试经 `vitest.config.ts` 的 `resolve.alias` + `tsconfig.json` 的 `paths` 解析到
-`../memory-core/src/index.ts`，不必先 build。发布形态由三个 job 各管一段，互不冒充：
+`../memory-core/src/index.ts`，不必先 build。适配层同时把 core 声明为工作区依赖并内置进自己的发布物
+（`bundleDependencies`），所以三条解析路径互不冒充：
 
-| job | 解析到 |
-|-----|--------|
-| `test-dist` | `memory-core/dist`（`MEMORY_CORE_FROM_DIST=1` 关掉 alias） |
-| `workspace-smoke` | 仓内 tarball：core 用 overrides 钉住，与适配层一起装进干净目录 |
-| `registry-smoke` | registry 上的 core（只在 main 跑；用户装包走的就是这条） |
+| 时机 | 解析到 | 保证方式 |
+|------|--------|----------|
+| `pnpm test` / `typecheck` | `../memory-core/src/index.ts` | `vitest.config.ts` 的 alias + `tsconfig.json` 的 `paths` |
+| 适配层构建、`test-dist` | 仓内 `memory-core/dist` | 包 `exports` + `MEMORY_CORE_FROM_DIST=1` |
+| 用户安装适配层 | 适配层 tarball 内的 `node_modules/@yandy0725/memory-core/dist` | `bundleDependencies` + 干净目录离线安装 + 解析路径断言 |
 
-静态闸门 `pnpm run check:memory-core-deps` 与完整约定见 [dependencies.md](./dependencies.md)。
+`bundle-smoke`（PR 与 main 是同一条 job）只打适配层 tarball，在干净目录里离线安装，然后断言 core 解析在
+适配层自己的包内、版本精确等于仓内 `memory-core/package.json`，并跑一次真实 store 读写；tarball 里漏了
+core、版本不对、安装器需要回退到 registry 都在这里硬失败。静态闸门 `pnpm run check` 与完整约定见
+[dependencies.md](./dependencies.md)。
 
 ## LICENSE 只有根目录一份
 
 根 `LICENSE`(MIT) 覆盖所有包；三个包目录里没有提交的副本，`package.json` 只写 SPDX 标识。tarball 里仍有
-完整文本：`prepack` 用 `scripts/sync-license.mjs` 复制进包目录、`postpack` 删掉（符号链接指向包外时，
-tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。执行点是 `pnpm run check:license`；`pack-smoke` 另用
-`scripts/assert-pack-manifest.mjs` 断言 tarball 带 `LICENSE`。不要把副本提交回来。
+完整文本：`prepack` 用 `scripts/sync-license.ts` 复制进包目录、`postpack` 删掉（符号链接指向包外时，
+tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。单一来源检查由 `pnpm run check` 执行；`pack-smoke`
+另用 `scripts/pack-manifest-contract.ts` 断言 tarball 带 `LICENSE`。不要把副本提交回来。
 
 ## CI job 各自的用途
 
@@ -110,10 +114,11 @@ tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。执�
 
 | job | 覆盖什么 |
 |-----|----------|
-| `test` | 逻辑（ubuntu + windows），含 `check:license` / `check:host-deps` / `check:memory-core-deps` / `typecheck` / `lint` / `test` |
-| `test-dist` | 发布形态的解析路径（见上节） |
-| `workspace-smoke` | 仓内 tarball 在干净目录装好后能跑，core 由 overrides 钉住（PR 阶段；不冒充 registry） |
-| `registry-smoke` | 适配层 tarball 从 registry 装上 memory-core 后能跑（只在 main 上跑，见上节） |
+| `test` | 逻辑（ubuntu + windows），含 `check` / `typecheck` / `lint` / `test` |
+| `test-dist` | 发布形态的解析路径（`MEMORY_CORE_FROM_DIST=1` 关掉 alias，让适配层经包 `exports` 打到仓内 core 的 `dist`） |
+| `bundle-smoke` | 适配层 tarball 离线装进干净目录，core 只从包内解析（PR 与 main 同一条，不访问 registry） |
 | `pack-smoke` | tarball 里带齐 `dist/`、types、`LICENSE` 与 `pi-memory` 的 TS 入口；干净目录装包后能跑 |
 
-`pack-smoke` 跑 Node 20.16.0（`memory-core` 的 `engines` 下限）与 24 两档，只验证运行时形状，不跑 vitest。
+`pack-smoke` 跑 Node 22.19.0（`memory-core` 的 `engines` 下限）与 24 两档，只验证运行时形状，不跑 vitest。
+两档都执行正常生命周期、用 `scripts/pack-manifest-contract.ts` 校验 pack 清单，并在干净目录里跑
+`scripts/pack-smoke.ts` 验证 core tarball 的安装与真实读写。

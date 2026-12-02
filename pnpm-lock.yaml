@@ -201,7 +201,7 @@ importers:
   dsh-memory:
     dependencies:
       '@yandy0725/memory-core':
-        specifier: ^2.3.0
+        specifier: workspace:*
         version: link:../memory-core
     devDependencies:
       '@biomejs/biome':
@@ -262,7 +262,7 @@ importers:
   pi-memory:
     dependencies:
       '@yandy0725/memory-core':
-        specifier: ^2.4.0
+        specifier: workspace:*
         version: link:../memory-core
     devDependencies:
       '@biomejs/biome':
@@ -1086,10 +1086,6 @@ packages:
 
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
-
-  '@yandy0725/memory-core@2.4.0':
-    resolution: {integrity: sha512-smd42sS6kmY7GxcI4VwoRkrfRM3osnwhuxNBebTvWnUi3bGI962TInx8uh47z9Wd6LLH4KWguf5IYl6adZVOBg==}
-    engines: {node: '>=20.16.0'}
 
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
@@ -2491,8 +2487,6 @@ snapshots:
       vite: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.0)
 
   '@vitest/spy@5.1.2': {}
-
-  '@yandy0725/memory-core@2.4.0': {}
 
   agent-base@7.1.4: {}
 

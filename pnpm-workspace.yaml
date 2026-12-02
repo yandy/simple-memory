@@ -3,7 +3,8 @@ packages:
   - memory-core
   - pi-memory
 
-# 适配层对 @yandy0725/memory-core 写的是真实 caret 范围，仓内必须链接到 workspace 里的那一份
+# 适配层对 @yandy0725/memory-core 写的是 workspace:*，pnpm pack / publish 时会把它换成 workspace 里
+# memory-core/package.json 的精确版本；仓内必须链接到 workspace 里的那一份，bundled 依赖才不会指向别处
 # （开发走源码，见 docs/guides/dependencies.md）。显式写出来，别让默认值决定这件事。
 linkWorkspacePackages: true
 

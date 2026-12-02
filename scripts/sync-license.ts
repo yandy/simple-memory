@@ -12,8 +12,8 @@
  * 为什么不用 `files` 里写 `../LICENSE`：`files` 只认包目录内的路径，包外内容不进 tarball。
  *
  * 用法（由各包的 lifecycle 调用，cwd 就是包目录）：
- *   node ../scripts/sync-license.mjs            # prepack：写入
- *   node ../scripts/sync-license.mjs --remove   # postpack：清理
+ *   node ../scripts/sync-license.ts            # prepack：写入
+ *   node ../scripts/sync-license.ts --remove   # postpack：清理
  */
 import { copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
