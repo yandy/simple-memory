@@ -53,7 +53,7 @@ export function coreDependencyProblems(pkg: CoreDependencyPackage | null | undef
 	} else if (range !== CORE_RANGE) {
 		problems.push(
 			`${label}: dependencies["${CORE}"] = "${range}"，应为 "${CORE_RANGE}"。` +
-				`registry caret 范围会让安装去拉一份与仓内代码无关的 core（不再等发布、也不再随包内置）；` +
+				`registry 范围会解析到工作区外、与本次验证无关的 core，也不会把它随适配层内置；` +
 				`"workspace:^" 同理不合适 —— 适配层与内置 core 是同一次验证的组合。`,
 		);
 	}

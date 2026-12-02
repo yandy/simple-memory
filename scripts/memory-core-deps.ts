@@ -156,7 +156,7 @@ export function checkMemoryCoreDeps(): void {
 			);
 		}
 
-		// 3. 构建期：包 exports（对齐已发布的 dist），不跟源码。
+		// 3. 构建期：包 exports（对齐随适配层内置的 dist），不跟源码。
 		const buildConfig = join(dir, "tsconfig.build.json");
 		if (
 			existsSync(buildConfig) &&
@@ -164,7 +164,7 @@ export function checkMemoryCoreDeps(): void {
 		) {
 			problems.push(
 				`${label}: tsconfig.build.json 继承来的 paths 把 "${CORE}" 指向了 "${SOURCE_ENTRY}"。` +
-					`构建必须经包 exports 解析 dist（写成 "paths": {}），否则产物可能对着比 registry 上更新的源码编出来。`,
+					`构建必须经包 exports 解析仓内 dist（写成 "paths": {}），否则产物会绕过 test-dist 验证的解析路径。`,
 			);
 		}
 	}
