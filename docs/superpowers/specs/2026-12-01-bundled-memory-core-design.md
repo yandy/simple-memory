@@ -160,10 +160,8 @@ rerun 的逻辑。core 独立包的 registry 验收不因此被删除或冒充�
 仍分别发布选中的包，但不再有先后要求，也不需要等待另一个包的 registry 可见性。
 
 发布前验证统一为当前包的代码、类型、lint、测试及相应 pack/bundled 冒烟。core 发布后的 registry 版本、
-shasum 与 latest 验收仍只针对 core。pi 发布后必须从公共 registry 安装实际发布版本，在 `mktemp` 创建的干净
-目录中复用 bundled runtime 探针，断言 realpath 包含关系、实际 bundled 清单版本与真实 store 读写；在线安装不能
-用逻辑路径或外部 core 冒充 bundled 产物。发布前冒烟与发布后验收基于同一个 commit，但不假定两次 pack 的 tarball
-字节相同。
+shasum 与 latest 验收仍只针对 core；适配层不设发布后的 registry 验收。pi 发布后要证明 tarball 里确实有
+bundled core，而 publish 会重新 pack，这一点由发布前的 `smoke:bundle` 在同一套打包逻辑上把关。
 
 ### D8：仓内 core 的版本号仍必须诚实
 

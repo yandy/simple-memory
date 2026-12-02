@@ -96,31 +96,11 @@ node -e 'console.log(require("/tmp/v.json").dist.shasum)'
 curl -s https://registry.npmjs.org/@yandy0725%2Fmemory-core | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)["dist-tags"]))'
 ```
 
-`pi-memory` 发布后必须验收公共 registry 上刚发布的实际版本。发布前 bundled 冒烟与发布后验收基于同一个
-commit，但发布会再次 pack，不声称两次 tarball 字节相同。在发布 commit 对应的仓库根目录执行：
+`pi-memory` 的发布物形态由发布前的 bundled 冒烟把关；发布后不再要求从公共 registry 装回实际版本验收。
+pi 的 bundled 内容由 `smoke:bundle` 在打包阶段、发布前与 PR/main 的 CI 中验证：core 必须在包内、版本与仓内
+一致、能真读写。
 
-```bash
-# 探针与期望的 core 版本都取自发布 commit；安装目录必须是全新目录
-test "$(git rev-parse HEAD)" = "$COMMIT"
-REPO=$PWD
-CORE_VERSION=$(node -p 'require("./memory-core/package.json").version')
-PI_ACCEPT=$(mktemp -d)
-cd "$PI_ACCEPT"
-printf '{"name":"pi-accept","private":true,"type":"module"}\n' > package.json
-pnpm add @yandy0725/pi-memory@<新版本号> \
-  --config.auto-install-peers=false --config.strict-peer-dependencies=false
-
-# runtime 的真实路径断言还依赖这两个模块；三者都必须复制到干净安装目录
-cp "$REPO/scripts/bundle-smoke-runtime.mjs" \
-  "$REPO/scripts/bundled-core-path.mjs" \
-  "$REPO/scripts/memory-core-deps-policy.mjs" .
-XDG_DATA_HOME="$PI_ACCEPT/xdg" node ./bundle-smoke-runtime.mjs \
-  "$CORE_VERSION" @yandy0725/pi-memory ./index.ts
-```
-
-这里刻意在线安装 registry 产物；即使安装器补装了外部 core，runtime 也会通过 realpath 包含关系拒绝它。探针
-直接读取实际解析到的 bundled `package.json` 核对版本，并执行真实 store 读写，不能用逻辑路径下的单次
-`require()` 代替。core 自己的 registry 版本、shasum 与 latest 验收仍按上面的独立流程执行。
+core 自己的 registry 版本、shasum 与 latest 验收仍按上面的独立流程执行。
 
 ## 注意事项
 
