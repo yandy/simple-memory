@@ -5,11 +5,11 @@ English | [中文](./README.zh.md)
 One on-disk memory, shared by every AI coding agent you run. A memory is one Markdown file, listed on a
 single line in `MEMORY.md`; two harnesses pointed at the same machine read and write the same files.
 
-| Package | What it is | npm |
+| Package | What it is | Distribution |
 |---|---|---|
-| [memory-core](./memory-core) | Harness-agnostic layer: disk format, `MemoryStore`, two-level locking, snapshots, injection policy, the `memory` tool contract. Imports only `node:*`. | `@yandy0725/memory-core` |
-| [pi-memory](./pi-memory) | pi adapter: the `memory` tool, `/memory`, `/dream`, `/deep-dream`, auto-surfacing and extraction, cross-device sync. | `@yandy0725/pi-memory` |
-| [dsh-memory](./dsh-memory) | DeepSeek harness (`@deepseek-ai/dsh`, cordis) adapter, sharing the same on-disk memory as pi. | `@yandy0725/dsh-memory` |
+| [memory-core](./memory-core) | Harness-agnostic layer: disk format, `MemoryStore`, two-level locking, snapshots, injection policy, the `memory` tool contract. Imports only `node:*`. | Internal workspace package |
+| [pi-memory](./pi-memory) | pi adapter: the `memory` tool, `/memory`, `/dream`, `/deep-dream`, auto-surfacing and extraction, cross-device sync. | npm: `@yandy0725/pi-memory` |
+| [dsh-memory](./dsh-memory) | DeepSeek harness (`@deepseek-ai/dsh`, cordis) adapter, sharing the same on-disk memory as pi. | Local tarball |
 
 The adapter owns the host-specific half — when to inject, how to render, which model to call.
 `memory-core` owns the half that must be identical everywhere.

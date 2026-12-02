@@ -438,7 +438,7 @@ Sync: ready
 
 ## 文件布局
 
-磁盘格式、项目目录推导、锁与快照布局都由 [`@yandy0725/memory-core`](https://www.npmjs.com/package/@yandy0725/memory-core)（本包适配的、与 harness 无关的基础层）定义，细节见 [memory-core 参考](./memory-core.zh.md)；本节只说明 pi 把它们放在哪。
+磁盘格式、项目目录推导、锁与快照布局都由 [`@yandy0725/memory-core`](https://github.com/yandy/simple-memory/tree/main/memory-core)（本包适配的、与 harness 无关的基础层）定义，细节见 [memory-core 参考](./memory-core.zh.md)；本节只说明 pi 把它们放在哪。
 
 ```
 ~/.local/share/simple-memory/

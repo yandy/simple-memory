@@ -5,11 +5,11 @@
 一份磁盘上的记忆，被你在用的每个 AI coding agent 共享。一条记忆就是一个 Markdown 文件，`MEMORY.md`
 索引里每条一行；指向同一台机器的两个 harness 读写的正是同一批文件。
 
-| 包 | 用途 | npm |
+| 包 | 用途 | 交付形态 |
 |---|---|---|
-| [memory-core](./memory-core) | 与 harness 无关的底座：磁盘格式、`MemoryStore`、两级锁、快照、注入策略、`memory` 工具契约。只 import `node:*`。 | `@yandy0725/memory-core` |
-| [pi-memory](./pi-memory) | pi 适配层：`memory` 工具、`/memory`、`/dream`、`/deep-dream`、自动浮现与自动提取、跨设备同步。 | `@yandy0725/pi-memory` |
-| [dsh-memory](./dsh-memory) | DeepSeek harness（`@deepseek-ai/dsh`，cordis）适配层，与 pi 共用同一份记忆。 | `@yandy0725/dsh-memory` |
+| [memory-core](./memory-core) | 与 harness 无关的底座：磁盘格式、`MemoryStore`、两级锁、快照、注入策略、`memory` 工具契约。只 import `node:*`。 | 内部 workspace 包 |
+| [pi-memory](./pi-memory) | pi 适配层：`memory` 工具、`/memory`、`/dream`、`/deep-dream`、自动浮现与自动提取、跨设备同步。 | npm：`@yandy0725/pi-memory` |
+| [dsh-memory](./dsh-memory) | DeepSeek harness（`@deepseek-ai/dsh`，cordis）适配层，与 pi 共用同一份记忆。 | 本地 tarball |
 
 宿主专属的那一半（何时注入、怎么渲染、调哪个模型）在适配层；必须处处一致的那一半在 `memory-core`。
 

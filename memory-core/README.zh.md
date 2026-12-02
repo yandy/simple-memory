@@ -9,11 +9,10 @@
 适配层负责宿主那一半：何时注入、怎么渲染、调哪个模型。本包负责必须处处一致的那一半 —— 所以同一台
 机器上的两个 harness 能共享同一份记忆。
 
-## 安装
+## 仓内定位
 
-```sh
-npm i @yandy0725/memory-core
-```
+这是 monorepo 的内部 workspace 包，不提供独立 npm 安装。`pi-memory` 与 `dsh-memory` 会构建它，
+并各自携带在适配层 tarball 中。
 
 ## 最小用法
 

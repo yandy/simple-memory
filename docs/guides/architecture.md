@@ -103,10 +103,11 @@ core、版本不对、安装器需要回退到 registry 都在这里硬失败。
 
 ## LICENSE 只有根目录一份
 
-根 `LICENSE`(MIT) 覆盖所有包；三个包目录里没有提交的副本，`package.json` 只写 SPDX 标识。tarball 里仍有
-完整文本：`prepack` 用 `scripts/sync-license.ts` 复制进包目录、`postpack` 删掉（符号链接指向包外时，
-tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。单一来源检查由 `pnpm run check` 执行；`pack-smoke`
-另用 `scripts/pack-manifest-contract.ts` 断言 tarball 带 `LICENSE`。不要把副本提交回来。
+根 `LICENSE`(MIT) 覆盖所有包；三个包目录里没有提交的副本，`package.json` 只写 SPDX 标识。两个适配层的
+tarball 仍有完整文本：它们的 `prepack` 用 `scripts/sync-license.ts` 复制进包目录、`postpack` 删掉（符号链接
+指向包外时，tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。core 不单独打包，bundled core 由适配层
+根目录的 LICENSE 覆盖。单一来源检查由 `pnpm run check` 执行；`bundle-smoke` 另用
+`scripts/pack-manifest-contract.ts` 断言适配层 tarball 带 `LICENSE`。不要把副本提交回来。
 
 ## CI job 各自的用途
 
@@ -116,9 +117,8 @@ tarball 里可能根本没有这个条目，而 MIT 要求随附声明）。单�
 |-----|----------|
 | `test` | 逻辑（ubuntu + windows），含 `check` / `typecheck` / `lint` / `test` |
 | `test-dist` | 发布形态的解析路径（`MEMORY_CORE_FROM_DIST=1` 关掉 alias，让适配层经包 `exports` 打到仓内 core 的 `dist`） |
-| `bundle-smoke` | 适配层 tarball 离线装进干净目录，core 只从包内解析（PR 与 main 同一条，不访问 registry） |
-| `pack-smoke` | tarball 里带齐 `dist/`、types、`LICENSE` 与 `pi-memory` 的 TS 入口；干净目录装包后能跑 |
+| `bundle-smoke` | 适配层 pack 清单、离线安装、bundled core 解析与真实读写（PR 与 main 同一条，不访问 registry） |
 
-`pack-smoke` 跑 Node 22.19.0（`memory-core` 的 `engines` 下限）与 24 两档，只验证运行时形状，不跑 vitest。
-两档都执行正常生命周期、用 `scripts/pack-manifest-contract.ts` 校验 pack 清单，并在干净目录里跑
-`scripts/pack-smoke.ts` 验证 core tarball 的安装与真实读写。
+`bundle-smoke` 分 Node 22.19.0 与 24 两档：前者只跑 `pi-memory`，后者跑 `pi-memory` 与 `dsh-memory`。
+两档都执行正常 pack 生命周期、用 `scripts/pack-manifest-contract.ts` 校验适配层清单，并在干净目录里离线安装、
+核对 bundled core 路径和版本、跑真实 store 读写；dsh 还直接导入实际 JS 入口。

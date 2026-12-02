@@ -11,11 +11,10 @@ Adapters own the host-specific half: when to inject, how to render, which model 
 owns the half that must be identical everywhere — which is why two harnesses on one machine share one
 memory.
 
-## Install
+## Workspace role
 
-```sh
-npm i @yandy0725/memory-core
-```
+This is an internal workspace package, not a standalone npm install. `pi-memory` and `dsh-memory` build it
+and carry it in their own adapter tarballs.
 
 ## Minimal usage
 
