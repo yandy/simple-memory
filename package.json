@@ -15,7 +15,7 @@
 		"smoke:bundle": "node scripts/bundle-smoke.ts"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.8",
+		"@biomejs/biome": "^2.6.10",
 		"typescript": "~7.0.2",
 		"@types/node": "^26.6.6",
 		"vitest": "^5.1.1"
