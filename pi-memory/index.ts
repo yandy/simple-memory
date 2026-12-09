@@ -162,17 +162,22 @@ async function confirmSafe(
 	}
 }
 
+/** 通知文案共用的英文单复数选择，避免压缩一条时写出「1 large entries」。 */
+function plural(count: number, one: string, many: string): string {
+	return count === 1 ? one : many;
+}
+
 /**
  * 成功与零候选共用的通知文案：候选数、实际覆盖范围和报告路径。
  * 零候选是**正常结果**（没有合格共性时正确输出就是零条），所以措辞不说「失败」。
  */
 function deepDreamSummary(result: DeepDreamResult): string {
-	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
-	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	const projects = `${result.projectCount} ${plural(result.projectCount, "project", "projects")}`;
+	const entries = `${result.entryCount} ${plural(result.entryCount, "entry", "entries")}`;
 	// 压缩模式下覆盖范围不变（同一个模型、同一批 entry），多出来的只是“最大的几条以表述参与”。
 	const distilled =
 		result.mode === "distilled"
-			? `; distilled mode: ${result.distilledEntryCount} large entries summarised during analysis`
+			? `; distilled mode: ${result.distilledEntryCount} large ${plural(result.distilledEntryCount, "entry", "entries")} summarised during analysis`
 			: "";
 	const scope = `${projects}, ${entries}${distilled}`;
 	if (result.projectCount < 2) {

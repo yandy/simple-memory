@@ -298,7 +298,10 @@ describe("index wiring — deep-dream", () => {
 	});
 
 	// 语料超预算时 core 自动改用压缩模式：适配层要先把代价说清楚（warning），成功通知也要点明压缩了多少条。
-	it("warns about distilled mode and names the distilled entries in the success summary", async () => {
+	it.each([
+		{ count: 4, noun: "entries" },
+		{ count: 1, noun: "entry" },
+	])("warns about distilled mode and names $count distilled large $noun in the success summary", async ({ count, noun }) => {
 		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
 		runDeepDreamMock.mockImplementationOnce(async (call: { onProgress?: (event: unknown) => void }) => {
 			call.onProgress?.({ type: "mode", mode: "distilled", corpusBytes: 3_456_789, maxCorpusBytes: 2_097_152 });
@@ -306,7 +309,7 @@ describe("index wiring — deep-dream", () => {
 				reportPath,
 				mode: "distilled",
 				corpusBytes: 3_456_789,
-				distilledEntryCount: 4,
+				distilledEntryCount: count,
 				summaryOnlyCitedIds: [],
 			});
 		});
@@ -328,7 +331,7 @@ describe("index wiring — deep-dream", () => {
 		);
 		expect(notify).toHaveBeenNthCalledWith(
 			2,
-			`Deep dream: 2 candidates from 3 projects, 12 entries; distilled mode: 4 large entries summarised during analysis. Report: ${reportPath}`,
+			`Deep dream: 2 candidates from 3 projects, 12 entries; distilled mode: ${count} large ${noun} summarised during analysis. Report: ${reportPath}`,
 			"info",
 		);
 	});
