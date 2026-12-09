@@ -542,6 +542,11 @@ export function createDreamCommand(deps: DreamCommandDeps): CommandDefinitionLik
 	};
 }
 
+/** 后台摘要共用的英文单复数选择，避免压缩一条时写出「1 large entries」。 */
+function plural(count: number, one: string, many: string): string {
+	return count === 1 ? one : many;
+}
+
 /**
  * deep-dream 的后台摘要：候选数、覆盖范围与报告路径 —— dsh 里它是这条轮次唯一的结果出口
  *（命令已经返回，宿主日志是唯一还能说话的地方）。
@@ -550,12 +555,12 @@ export function createDreamCommand(deps: DreamCommandDeps): CommandDefinitionLik
  * 参考价值的唯一依据，而零候选也是一份**成功**结果（覆盖了全部项目，只是没有候选过门槛）。
  */
 function deepDreamSummary(result: DeepDreamResult): string {
-	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
-	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	const projects = `${result.projectCount} ${plural(result.projectCount, "project", "projects")}`;
+	const entries = `${result.entryCount} ${plural(result.entryCount, "entry", "entries")}`;
 	// 压缩模式的覆盖范围不变（同一个模型、同一批 entry）：多出来的只是「最大的几条以表述参与」。
 	const distilled =
 		result.mode === "distilled"
-			? `; distilled mode: ${result.distilledEntryCount} large entries summarised during analysis`
+			? `; distilled mode: ${result.distilledEntryCount} large ${plural(result.distilledEntryCount, "entry", "entries")} summarised during analysis`
 			: "";
 	const scope = `${projects}, ${entries}${distilled}`;
 	if (result.projectCount < 2) {

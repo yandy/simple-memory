@@ -372,16 +372,19 @@ describe("/deep-dream — 发起之后", () => {
 	});
 
 	// 完成行要在覆盖范围之后点明有多少条大 entry 只以表述参与分析。
-	it("names the distilled entries in the completion line", async () => {
+	it.each([
+		{ count: 4, noun: "entries" },
+		{ count: 1, noun: "entry" },
+	])("names $count distilled large $noun in the completion line", async ({ count, noun }) => {
 		await seedProjects(3);
 		const rig = makeDeps(makeRuntime(makeConfig()));
-		runDeepDreamMock.mockImplementationOnce(async () => distilledResult());
+		runDeepDreamMock.mockImplementationOnce(async () => distilledResult({ distilledEntryCount: count }));
 
 		await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
 
 		await vi.waitFor(() => expect(rig.infos.join("\n")).toContain("Report:"), WAIT);
 		expect(rig.infos).toEqual([
-			`simple-memory: deep-dream finished: 1 candidate from 3 projects, 12 entries; distilled mode: 4 large entries summarised during analysis. Report: ${reportPath()}`,
+			`simple-memory: deep-dream finished: 1 candidate from 3 projects, 12 entries; distilled mode: ${count} large ${noun} summarised during analysis. Report: ${reportPath()}`,
 		]);
 	});
 
