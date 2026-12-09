@@ -160,6 +160,8 @@ function makeDeps(rt: SessionMemoryRuntime | undefined) {
 	const warnings: string[] = [];
 	const infos: string[] = [];
 	const replies: HeadlessOutcome[] = [];
+	/** 模拟宿主的日志 sink 抽风：`true` 时 `warn` 抛错，且不给调用方任何痕迹。 */
+	let warnThrows = false;
 	let hold: Promise<void> | undefined;
 	const headless: HeadlessAgentPort = {
 		async run(req) {
@@ -183,10 +185,15 @@ function makeDeps(rt: SessionMemoryRuntime | undefined) {
 		setHold(gate: Promise<void>) {
 			hold = gate;
 		},
+		/** 让 `warn` 像真实宿主 sink 那样抛错（在记录之前就抛出）。 */
+		setWarnThrows(on: boolean) {
+			warnThrows = on;
+		},
 		deps: {
 			registry: { get: (sessionId: string) => (rt !== undefined && rt.sessionId === sessionId ? rt : undefined) },
 			headlessFor: () => headless,
 			warn: (message: string, ...params: unknown[]) => {
+				if (warnThrows) throw new Error("sink down");
 				warnCalls.push([message, ...params]);
 				warnings.push(formatLog(message, params));
 			},
@@ -331,6 +338,37 @@ describe("/deep-dream — 发起之后", () => {
 			3_456_789,
 			2_097_152,
 		]);
+		// 只报一次：模式判定只有一次，重复告警会把宿主的日志冲成噪声。
+		expect(rig.warnCalls).toHaveLength(1);
+	});
+
+	// 宿主 logger 的 sink 也可能抛（dsh 把它直接交给 host exporter）：丢一条通知不能变成丢一轮分析。
+	it("keeps the run alive when the log sink throws on the distilled warning", async () => {
+		await seedProjects(3);
+		const rig = makeDeps(makeRuntime(makeConfig()));
+		rig.setWarnThrows(true);
+		runDeepDreamMock.mockImplementationOnce(async (ctx: DeepDreamContext) => {
+			ctx.onProgress?.({ type: "mode", mode: "distilled", corpusBytes: 3_456_789, maxCorpusBytes: 2_097_152 });
+			return distilledResult();
+		});
+		const rejections: unknown[] = [];
+		const onRejection = (reason: unknown): void => {
+			rejections.push(reason);
+		};
+		process.on("unhandledRejection", onRejection);
+
+		try {
+			await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
+
+			// `onProgress` 在 core 的同步段里被调用：只要它不抛，run 就照常 resolve 并写出完成行。
+			await vi.waitFor(() => expect(rig.infos.join("\n")).toContain("Report:"), WAIT);
+			expect(rig.infos).toEqual([
+				`simple-memory: deep-dream finished: 1 candidate from 3 projects, 12 entries; distilled mode: 4 large entries summarised during analysis. Report: ${reportPath()}`,
+			]);
+			expect(rejections).toEqual([]);
+		} finally {
+			process.off("unhandledRejection", onRejection);
+		}
 	});
 
 	// 完成行要在覆盖范围之后点明有多少条大 entry 只以表述参与分析。

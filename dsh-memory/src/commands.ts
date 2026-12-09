@@ -623,11 +623,17 @@ export function createDeepDreamCommand(deps: DreamCommandDeps): CommandDefinitio
 			// 适配层只把模式判定写进宿主日志（dsh 没有状态行），压缩进度不占日志。
 			const onProgress = (event: DeepDreamProgress): void => {
 				if (event.type !== "mode" || event.mode !== "distilled") return;
-				deps.warn(
-					"simple-memory: deep-dream: the corpus is %s bytes, over the %s-byte budget; running in distilled mode",
-					event.corpusBytes,
-					event.maxCorpusBytes,
-				);
+				// core 在它的同步段里直接调用这里，不兜异常；宿主的日志 sink 一旦抛错，
+				// 一条丢失的通知就会变成一整轮丢失的分析。
+				try {
+					deps.warn(
+						"simple-memory: deep-dream: the corpus is %s bytes, over the %s-byte budget; running in distilled mode",
+						event.corpusBytes,
+						event.maxCorpusBytes,
+					);
+				} catch {
+					/* 日志失败不得影响分析 */
+				}
 			};
 			// 两轮各 600s：命令立刻返回，结果与失败都写宿主日志。`inv.signal` 一直传下去，
 			// 宿主的取消因此能中止在途请求（core 在每一轮请求与发布前都检查它）。
