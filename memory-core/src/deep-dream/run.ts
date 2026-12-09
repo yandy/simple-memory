@@ -189,10 +189,17 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 			new Error(
 				`deep-dream entry ${entry.id} (${entry.file}) is ${bytes} bytes, larger than the deepDream.maxCorpusBytes budget of ${budget}; shorten or delete that entry, or raise the budget`,
 			);
-		const nothingLeftToDistil = (current: DeepDreamView): Error =>
-			new Error(
+		const nothingLeftToDistil = (current: DeepDreamView): Error => {
+			// 队列会排除扁平字节不超过表述上限的 entry，但嵌进批数据后的真实负载仍可能超过更低的预算；
+			// 报「全部压缩也装不下」之前，必须用压缩装批的同一把尺先点名这种单条输入。
+			for (const entry of allEntries(corpus)) {
+				const payloadBytes = distillPayloadBytes(buildDeepDreamDistillPrompt([entry]));
+				if (payloadBytes > budget) throw oversizedEntry(entry, payloadBytes);
+			}
+			return new Error(
 				`deep-dream corpus has ${entryCount(corpus)} entries; even with every entry distilled the analysis view is ${current.byteLength} bytes, over the deepDream.maxCorpusBytes limit of ${budget}; raise the limit or reduce the number of entries`,
 			);
+		};
 
 		/**
 		 * 压缩一批 entry，表述写进 `statements`（以及审核视图自己的那份 `also`），返回真正压缩的表述。
@@ -242,6 +249,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 		let candidates: DeepDreamCandidate[] = [];
 		let stats: DeepDreamReportStats = zeroStats();
 		const summaryOnlyIds: string[] = [];
+		let reviewDistilledIds: ReadonlySet<string> = new Set();
 		if (corpus.projects.length >= 2) {
 			// 只把「压缩后真的会更小」的 entry 排进队列：压一条比表述上限还小的 entry 只会让视图变大。
 			let pending = allEntries(corpus)
@@ -299,6 +307,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 					if (reviewView.byteLength > budget) throw nothingLeftToDistil(reviewView);
 				}
 
+				reviewDistilledIds = reviewView.distilledIds;
 				const review = await runModel(
 					"review",
 					buildDeepDreamReviewPrompt(corpus, reviewView, draft),
@@ -307,10 +316,11 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 				reviewed = parseDeepDreamCandidates(review).candidates;
 			}
 
-			// 闸门仍对着完整语料校验：被压缩的 entry 的 ID 与项目归属不变，引用它们照样算数。
+			// 闸门仍对着完整语料校验，并拿到审核视图里的全部表述 ID：审核新增的引用也不能绕过原文核对。
+			// 结果与报告的 summaryOnlyIds 仍只列草案已引用、审核最终只能看到表述的 entry。
 			const gated = gateDeepDreamCandidates(reviewed, corpus, {
 				draftIds,
-				summaryOnlyIds: new Set(summaryOnlyIds),
+				summaryOnlyIds: reviewDistilledIds,
 			});
 			candidates = gated.candidates;
 			const reviewedIds = new Set(reviewed.map((candidate) => candidate.id));

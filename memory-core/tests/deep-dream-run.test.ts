@@ -15,6 +15,10 @@ import {
 } from "../src/index.js";
 import type { DeepDreamCandidate } from "../src/deep-dream/candidates.js";
 import { collectDeepDreamCorpus } from "../src/deep-dream/corpus.js";
+import {
+	buildDeepDreamDistillPrompt,
+	DEEP_DREAM_STATEMENT_ESTIMATE_BYTES,
+} from "../src/deep-dream/distill.js";
 import { deepDreamPaths } from "../src/deep-dream/report.js";
 import { deepDreamEntryBytes } from "../src/deep-dream/view.js";
 import {
@@ -856,6 +860,26 @@ describe("runDeepDream: distilled mode", () => {
 		expect(report).toContain("The review saw these cited entries as summaries only: P001-E001.");
 	});
 
+	it("rejects review-added evidence that the review saw only as a summary", async () => {
+		await bigAndSmallProjects();
+		const draft = candidate("C01", ["P001-E002", "P002-E002"]);
+		// 换成同项目的大 entry，避免同项目重复证据成为淘汰原因；它只是审核新增的引用，不在草案里。
+		const reviewed = { ...draft, evidence: ["P001-E001", "P002-E002"] };
+		const fake = distilledPort(completed([draft]), completed([reviewed]));
+
+		const result = await runDeepDream({ cfg: distilledConfig(1600), ports: { headless: fake.port } });
+
+		expect(fake.requests).toHaveLength(4);
+		expect(fake.requests[3].task).toContain("P001-E001 的压缩表述。");
+		expect(result.stats).toEqual({ drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 1 });
+		expect(result.candidateCount).toBe(0);
+		// 结果与报告只列草案已引用、审核又只能看到表述的 entry；审核新增引用不改变这个口径。
+		expect(result.summaryOnlyCitedIds).toEqual([]);
+		const report = await readFile(result.reportPath, "utf8");
+		expect(report).toContain("- Rejected by the evidence gate: 1");
+		expect(report).not.toContain("The review saw these cited entries as summaries only:");
+	});
+
 	it("packs distill batches by the real embedded payload, not the flat per-entry estimate", async () => {
 		await fourBigEntries();
 		const budget = 2850;
@@ -899,8 +923,33 @@ describe("runDeepDream: distilled mode", () => {
 		await expectOldReport(reportPath);
 	});
 
+	it("names a small entry whose real distill payload exceeds a sub-768-byte budget", async () => {
+		const first = await addDeepDreamProject(fixture.root, "git", "project-0");
+		await addDeepDreamEntry(first, "a.md", { body: bigBody("X", 500) });
+		const second = await addDeepDreamProject(fixture.root, "git", "project-1");
+		await addDeepDreamEntry(second, "a.md", { body: "small" });
+		const budget = 600;
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: budget });
+		const entry = corpus.entriesById.get("P001-E001");
+		expect(entry).toBeDefined();
+		if (entry === undefined) throw new Error("fixture entry is missing");
+		expect(deepDreamEntryBytes(entry)).toBeLessThanOrEqual(DEEP_DREAM_STATEMENT_ESTIMATE_BYTES);
+		const prompt = buildDeepDreamDistillPrompt([entry]);
+		const payloadBytes = Buffer.byteLength(embeddedAfter(prompt, DISTILL_HEADING).slice(1), "utf8");
+		expect(payloadBytes).toBeGreaterThan(budget);
+		const reportPath = await seedOldReport();
+		const fake = scriptedPort();
+
+		await expect(runDeepDream({ cfg: distilledConfig(budget), ports: { headless: fake.port } })).rejects.toThrow(
+			`deep-dream entry P001-E001 (a.md) is ${payloadBytes} bytes, larger than the deepDream.maxCorpusBytes budget of ${budget}; shorten or delete that entry, or raise the budget`,
+		);
+
+		expect(fake.requests).toHaveLength(0);
+		await expectOldReport(reportPath);
+	});
+
 	it("fails when even every distilled entry cannot fit", async () => {
-		// 两条 entry 都比预估表述还小：没有可压缩的 entry，而视图本身就超过 60 字节。
+		// 两条 entry 都比预估表述还小：没有可压缩的 entry；单条批数据能装进 300 字节，整份视图不能。
 		for (const index of [0, 1]) {
 			const dir = await addDeepDreamProject(fixture.root, "git", `project-${index}`);
 			await addDeepDreamEntry(dir, "a.md", { body: "Y" });
@@ -908,7 +957,7 @@ describe("runDeepDream: distilled mode", () => {
 		const reportPath = await seedOldReport();
 		const fake = scriptedPort();
 
-		await expect(runDeepDream({ cfg: distilledConfig(60), ports: { headless: fake.port } })).rejects.toThrow(
+		await expect(runDeepDream({ cfg: distilledConfig(300), ports: { headless: fake.port } })).rejects.toThrow(
 			/even with every entry distilled.*maxCorpusBytes/,
 		);
 
