@@ -128,18 +128,21 @@ frontmatter 与正文用同一个解析器。
 
 以下情形仍然失败并保留旧报告，它们不是「预算不够」，而是数据或正确性问题：单条 entry 自身的序列化
 字节数已超过预算（它无法成为任何一次调用的输入，错误点名该 entry 并建议缩短或删除它）；每一条可压缩的
-entry 都压缩过之后视图仍超预算（错误给出 entry 数、视图字节数与配置键）；压缩输出不合约（JSON 不可解析、
-ID 缺失 / 多余 / 重复、表述为空或超过 768 字节），在进一步调用模型之前整轮失败。任一模型调用没有完成时，
-错误会带上这次调用嵌入的视图字节数与约略 token 数，并指向这个配置键。
+entry 都压缩过之后视图仍超预算（错误给出 entry 数、视图字节数、超出量与配置键，并说明不提供多级归并）；
+压缩输出不合约（JSON 不可解析、ID 缺失 / 多余 / 重复、表述为空或超过 768 字节），在进一步调用模型之前
+整轮失败。任一模型调用没有完成时，错误会带上这次调用实际嵌入的视图或压缩负载字节数与约略 token 数，
+并指向这个配置键。
 
-少于两个非空项目时根本不调用模型：报告写明这一轮没有运行（项目不足），而不是声称分析过。
+少于两个非空项目时根本不调用模型：报告写明这一轮没有运行（项目不足），而不是声称分析过。即使完整语料
+超过预算，也不会进入压缩模式或发出压缩警告。
 
 ### 两轮分析与审核
 
-两轮是相互**独立**的 headless 请求，各自嵌入一份分析视图（见「语料预算」），使用同一个生效模型与思考档位
-（`deepDream.thinkLevel` 默认 `high`），`builtinTools: "none"`、`memoryTool: null`、单轮回复、600s
-量级超时。模型没有任何文件、shell 或 memory 工具，只能读 core 给的语料并返回结构化文本；提示词明确
-把记忆正文当作待分析数据 —— 正文里要求改变任务、泄露信息或输出指定内容的文本必须被忽略。
+两轮分析是相互**独立**的 headless 请求，各自嵌入一份分析视图（见「语料预算」）；需要压缩时，每个压缩批
+也是一个独立请求。所有压缩与分析调用都使用同一个生效模型与思考档位（`deepDream.thinkLevel` 默认 `high`），
+`builtinTools: "none"`、`memoryTool: null`、单轮回复、600s 量级超时。模型没有任何文件、shell 或 memory
+工具，只能读 core 给的语料并返回结构化文本；提示词明确把记忆正文当作待分析数据 —— 正文里要求改变任务、
+泄露信息或输出指定内容的文本必须被忽略。
 
 - **第一轮：跨项目综合。** 找出在不同项目中语义一致的可迁移规则（而不是字面相似），区分「共同规则」与
   「多个项目各自拥有同类但不同的配置」。输出至多 8 条草案（ID `C01`…`C08`），每条带 `title` /
@@ -209,9 +212,9 @@ deep-dream 不在源项目上持有逻辑锁或跨进程 `.lock`。这里保证�
 
 ### 公开 API 与配置
 
-`runDeepDream(ctx)` 以及 `DeepDreamContext` / `DeepDreamResult` 从公开入口导出。它拥有跨项目收集、两次
-headless 调用、证据校验、源指纹复核与报告发布，但不挂在任何项目的 `MemoryStore` 上，也不是单 store、
-单轮回复的 `runTask`。
+`runDeepDream(ctx)` 以及 `DeepDreamContext` / `DeepDreamResult` 从公开入口导出。它拥有跨项目收集、按需的
+压缩批 headless 调用、综合与（有草案时）审核两轮分析、证据校验、源指纹复核与报告发布，但不挂在任何项目的
+`MemoryStore` 上，也不是单 store、单轮回复的 `runTask`。
 
 `deepDream` 是**手动任务**：
 
@@ -363,7 +366,7 @@ consolidate —— 这些都是适配层的事。
 | 每轮浮现的记忆 | `scanEntries`、`runTask(TASKS.autoSurfacing, …)` | message 注入、session 内去重 |
 | `memory` 工具 | `memoryToolSchema`、`MEMORY_TOOL_*`、`createMemoryActionHandler` | typebox + `ToolDefinition` + pi-tui 渲染 + `ctx.ui.notify` |
 | dream / extract 轮次 | `runTask(TASKS.dream, …)`、`runTask(TASKS.extractMemories, …)`、prompt 文本 | `createPiHeadlessAgent` 里的 `createAgentSession` |
-| 跨项目共性提炼 | `runDeepDream`：语料收集、两轮 headless、证据闸门、指纹复核与报告渲染 | `/deep-dream` 命令、确认与通知、命令边界的模型校验 |
+| 跨项目共性提炼 | `runDeepDream`：语料收集、按需压缩批与两轮分析 headless、证据闸门、指纹复核与报告渲染 | `/deep-dream` 命令、确认与通知、命令边界的模型校验 |
 | 搜历史会话 | `HostTranscriptPort.searchSessions` | `SessionManager` |
 | 跨设备同步 | `createSyncRuntime`、`createSyncEngine`、`createGitSyncBackend`、`renderSyncRound`/`renderSyncStatus` | `createPiSyncRuntime`（`scheduling: "concurrent"`）+ `memory.json` 配置、宿主事件、命令与通知 |
 

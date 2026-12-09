@@ -32,9 +32,9 @@ extract 与 dream 都靠**子会话**跑（dsh 里唯一能跑工具循环的机
    由此还有一处语义分叉：pi 在「有工具结果但 run 随即结束」的轮仍会持久化召回，dsh 因为没有下一个
    `pre-step` 会把它作废（见 [pi-memory 参考](./pi-memory.zh.md#自动浮现)）。
 
-8. **`/deep-dream` 共用 core 的双轮逻辑，但没有落盘会话。** 两轮各自是一次零工具 `llm.stream()`
-   请求，既不建 worker，也没有调试转录，所以 pi 的 `deepDream.sessionPersistence` 在 dsh 侧不产生任何
-   文件（配置层照旧接受这个键）。
+8. **`/deep-dream` 共用 core 的按需压缩与双轮分析逻辑，但没有落盘会话。** 每个压缩批与两轮分析各自是一次
+   零工具 `llm.stream()` 请求，既不建 worker，也没有调试转录，所以 pi 的 `deepDream.sessionPersistence`
+   在 dsh 侧不产生任何文件（配置层照旧接受这个键）。
 
 除此之外，`dream` / `extractMemories` 两个配置子树与 pi 的 `memory.json` 逐字同名，可以照抄；
 它们的 `model` / `thinkLevel` / 预算值全部由 core 自己消费，本适配层一个都不读（除了 `/memory` 的
@@ -109,7 +109,7 @@ dsh plugin --profile web remove @yandy0725/dsh-memory
     dream:
       model: "deepseek-official/deepseek-pro"
       thinkLevel: "high"
-    # 只在你敲 /deep-dream 时才跑（两轮零工具模型请求）
+    # 只在你敲 /deep-dream 时才跑（按需压缩批 + 两轮零工具分析请求）
     deepDream:
       model: "deepseek-official/deepseek-pro"
       thinkLevel: "high"
@@ -280,18 +280,18 @@ model info 不带 `reasoning` 块，宿主会以 `UNSUPPORTED_REASONING_EFFORT` 
 
 ## deep-dream：跨项目共性提炼
 
-`/deep-dream` 是手动命令，只读本机记忆根下**所有项目**的完整 entry，跑两轮模型分析（跨项目综合 +
-独立反向审核），把候选报告写进记忆根下的 `deep-dream/` 目录（唯一报告路径与结构见
-[memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)）。命令**立刻返回「已开始」**，
-摘要与失败写进宿主日志（与 `/dream` 同款：没有确认通道，也不 await 整轮）。
+`/deep-dream` 是手动命令，只读本机记忆根下**所有项目**的完整 entry。语料不超预算时直接跑两轮模型分析
+（跨项目综合 + 独立反向审核）；超预算时先按需要分批压缩 entry，再跑同样的两轮分析。候选报告写进记忆根下的
+`deep-dream/` 目录（唯一报告路径与结构见 [memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)）。
+命令**立刻返回「已开始」**，摘要与失败写进宿主日志（与 `/dream` 同款：没有确认通道，也不 await 整轮）。
 
 - 回执就是唯一的隐私披露点：`Deep dream started: analyzing every project under <root> with <model>;
   full entry contents are sent to that model and source memories are read-only. The candidate report is
   written under that root and the summary is in the host log.` —— 它点名记忆根、生效模型与外发内容；
   显式敲这条命令就是这次全量分析的授权。
-- 两轮都是**独立的零工具请求**（`builtinTools: none` + `memoryTool: null`，各走一次 `llm.stream()`），
-  没有子会话：**不建 worker、也没有调试转录**，`deepDream.sessionPersistence` 被接受但不生效，不会产生
-  `<memoryDir>/deep-dream/sessions/`。
+- 每个压缩批和两轮分析都是**独立的零工具请求**（`builtinTools: none` + `memoryTool: null`，各走一次
+  `llm.stream()`），没有子会话：**不建 worker、也没有调试转录**，`deepDream.sessionPersistence` 被接受但
+  不生效，不会产生 `<memoryDir>/deep-dream/sessions/`。所有压缩与分析调用都使用同一个生效模型和思考档位。
 - `deepDream.maxCorpusBytes` 默认 `2097152`：每一次模型调用嵌入的语料视图的 UTF-8 字节预算，同时是全量/
   压缩模式的分界。按上下文窗口的建议值：128K 约 `240000`，200K 约 `400000`，1M 用默认值（按约 3.3
   字节/token 估算）。
@@ -303,7 +303,7 @@ model info 不带 `reasoning` 块，宿主会以 `UNSUPPORTED_REASONING_EFFORT` 
   <path>`（零候选写 `no candidates cleared the cross-project evidence bar…`）。少于两个非空项目时没有
   运行模型，日志明确写 `did not run`、实际项目/entry 数与至少需要两个项目，不声称做过证据分析；失败日志
   `simple-memory: deep-dream failed: <message>`。
-- 宿主的取消信号一直传到 core 的每一轮请求与发布前检查：取消、失败或源语料变化都不会留下半份报告，
+- 宿主的取消信号一直传到 core 的每个压缩与分析请求及发布前检查：取消、失败或源语料变化都不会留下半份报告，
   上一份报告保持原样。
 - 缺模型 / 模型写法不对在**命令结果**里报（点名 `deepDream.model` 与插件行 config），不会先把整轮跑起来
   再在后台失败。
@@ -369,7 +369,7 @@ CI 用 `grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"` 守这条（`.
 出现且写入落盘；extract 与 `/dream` 端到端可用（子会话工具面分别是 5 / 7 个 action）；`/memory` 与
 `/dream` 注册成功。
 
-`/deep-dream` 目前**只有单元测试**覆盖（命令、零工具路由与配置接受性）；真实模型的两轮分析尚未在真机上
+`/deep-dream` 目前**只有单元测试**覆盖（命令、零工具路由与配置接受性）；真实模型的端到端分析尚未在真机上
 验收。
 
 跨设备同步目前**只有单元测试**覆盖（本地 bare 仓库、无网络无凭据）。真实托管远端的手动验收清单见
@@ -386,7 +386,7 @@ CI 用 `grep -rn "@deepseek-ai" dsh-memory/dist --include="*.js"` 守这条（`.
 能力面不同不能共用），每轮只往里 `followup` 一条消息并等它的 `turn/end`。代价与门禁：
 
 - 只有 `extractMemories.enabled` 为真才建 extract worker；只有用户显式写了 `dream` 键才建 dream
-  worker。默认（两者都没开）**零额外子会话**。只写了 `deepDream` 键同样不建 worker —— 它的两轮都是
+  worker。默认（两者都没开）**零额外子会话**。只写了 `deepDream` 键同样不建 worker —— 它的压缩批与两轮分析都是
   零工具请求，没有子会话可建。
 - 建了 worker 的会话会多出一条**空的**子会话记录（只有 followup 之后才会有轮次内容）。
 
