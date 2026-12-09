@@ -4,7 +4,7 @@
  * harness 必须排在本文件其他 import 之前：它注册了 `vi.mock`，顺序错了 mock 不生效。
  */
 import { join } from "node:path";
-import type { DeepDreamResult } from "@yandy0725/memory-core";
+import type { DeepDreamContext, DeepDreamResult } from "@yandy0725/memory-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	captureUnhandledRejections,
@@ -331,6 +331,43 @@ describe("index wiring — deep-dream", () => {
 			`Deep dream: 2 candidates from 3 projects, 12 entries; distilled mode: 4 large entries summarised during analysis. Report: ${reportPath}`,
 			"info",
 		);
+	});
+
+	// 全量模式也会收到一次 mode 事件：那只是「不需要压缩」的判定结果，不能变成警告，
+	// 摘要也必须保持全量文案（不出现 compressed/distilled 的痕迹）。
+	it("emits no warning when the mode event says full", async () => {
+		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
+		runDeepDreamMock.mockImplementationOnce(async (ctx: DeepDreamContext) => {
+			ctx.onProgress?.({ type: "mode", mode: "full", corpusBytes: 4096, maxCorpusBytes: 2_097_152 });
+			return deepDreamResult({
+				reportPath,
+				projectCount: 3,
+				entryCount: 12,
+				candidateCount: 2,
+				mode: "full",
+				corpusBytes: 4096,
+				distilledEntryCount: 0,
+				summaryOnlyCitedIds: [],
+			});
+		});
+		const notify = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		await commands["deep-dream"].handler(
+			"",
+			uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
+		);
+
+		await waitFor(() => notify.mock.calls.some(([, level]) => level === "info"), "deep-dream full-mode notify");
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith(
+			`Deep dream: 2 candidates from 3 projects, 12 entries. Report: ${reportPath}`,
+			"info",
+		);
+		expect(notify.mock.calls[0][0]).not.toContain("distilled mode");
+		expect(notify.mock.calls.some(([, level]) => level === "warning")).toBe(false);
 	});
 
 	// 压缩阶段可能跑多批：状态行要给出批号与累计条数，而不是一直停在 “Analyzing”。
