@@ -165,6 +165,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 			corpus,
 			candidates,
 			stats,
+			mode: { kind: "full" },
 		});
 		await writeDeepDreamReportAtomic(paths.report, report, ctx.signal);
 
