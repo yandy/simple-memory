@@ -162,7 +162,7 @@ export type {
 
 // 跨项目 deep-dream：只公开运行入口与上下文/结果类型；语料、prompt、解析与报告原语保持内部实现。
 export { runDeepDream } from "./deep-dream/run.js";
-export type { DeepDreamContext, DeepDreamResult } from "./deep-dream/run.js";
+export type { DeepDreamContext, DeepDreamProgress, DeepDreamResult } from "./deep-dream/run.js";
 
 export { memoryToolSchema } from "./tool/schema.js";
 export type { MemoryToolField, MemoryToolJsonSchema } from "./tool/schema.js";

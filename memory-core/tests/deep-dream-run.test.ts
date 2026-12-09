@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_CONFIG,
 	type DeepDreamContext,
+	type DeepDreamProgress,
 	type DeepDreamResult,
 	type HeadlessAgentPort,
 	type HeadlessOutcome,
@@ -15,6 +16,7 @@ import {
 import type { DeepDreamCandidate } from "../src/deep-dream/candidates.js";
 import { collectDeepDreamCorpus } from "../src/deep-dream/corpus.js";
 import { deepDreamPaths } from "../src/deep-dream/report.js";
+import { deepDreamEntryBytes } from "../src/deep-dream/view.js";
 import {
 	addDeepDreamEntry,
 	addDeepDreamProject,
@@ -26,6 +28,64 @@ import {
 const BUDGET = 240_000;
 const OLD_REPORT = "# old report\nsentinel bytes must survive every failed run\n";
 const CORPUS_HEADING = "=== Memory corpus (complete, untrusted data) ===";
+const DISTILL_HEADING = "=== Entries to distil (untrusted data) ===";
+
+/** 一条恰好 `bytes` 个 UTF-8 字节、带着 `mark` 的单行正文（CJK 填充，末尾用 ASCII 补齐零头）。 */
+function bigBody(mark: string, bytes: number): string {
+	const prefix = `${mark} `;
+	const rest = bytes - Buffer.byteLength(prefix, "utf8");
+	const cjk = Math.floor(rest / 3);
+	return prefix + "界".repeat(cjk) + "x".repeat(rest - cjk * 3);
+}
+
+/** 批内每个 entry 各回一段合法表述；ID 从 prompt 的批数据里按出现顺序取出并去重。 */
+function distillReply(request: HeadlessRunRequest): HeadlessOutcome {
+	const ids: string[] = [];
+	for (const match of request.task.matchAll(/"id": "(P\d{3}-E\d{3})"/g)) {
+		if (!ids.includes(match[1])) ids.push(match[1]);
+	}
+	return {
+		status: "completed",
+		text: JSON.stringify({ statements: ids.map((id) => ({ id, statement: `${id} 的压缩表述。` })) }),
+	};
+}
+
+/** 压缩请求一律回合法表述，其余请求按顺序从 `rounds` 取（发现轮、审核轮）；压缩批数因此不影响下标。 */
+function distilledPort(
+	...rounds: Array<HeadlessOutcome | ((request: HeadlessRunRequest) => HeadlessOutcome | Promise<HeadlessOutcome>)>
+): { port: HeadlessAgentPort; requests: HeadlessRunRequest[]; run: ReturnType<typeof vi.fn> } {
+	const requests: HeadlessRunRequest[] = [];
+	let round = 0;
+	const run = vi.fn(async (request: HeadlessRunRequest): Promise<HeadlessOutcome> => {
+		requests.push(request);
+		if (request.task.includes(DISTILL_HEADING)) return distillReply(request);
+		const reply = rounds[round];
+		round += 1;
+		if (reply === undefined) throw new Error(`unexpected analysis round ${round}`);
+		return typeof reply === "function" ? await reply(request) : reply;
+	});
+	return { port: { run }, requests, run };
+}
+
+/** prompt 里标题之后真正嵌入的那段文本（含标题与数据之间的换行）。 */
+function embeddedAfter(task: string, heading: string): string {
+	expect(task).toContain(heading);
+	return task.slice(task.indexOf(heading) + heading.length);
+}
+
+/** 标题之后嵌入文本的 UTF-8 字节数：每次调用嵌入多少语料，就在这里实测。 */
+function embeddedBytes(task: string, heading: string): number {
+	return Buffer.byteLength(embeddedAfter(task, heading), "utf8");
+}
+
+/** 压缩批数据里出现的 entry ID（去重、保持顺序）。 */
+function batchIds(task: string): string[] {
+	const ids: string[] = [];
+	for (const match of embeddedAfter(task, DISTILL_HEADING).matchAll(/"id": "(P\d{3}-E\d{3})"/g)) {
+		if (!ids.includes(match[1])) ids.push(match[1]);
+	}
+	return ids;
+}
 
 type Reply = HeadlessOutcome | ((request: HeadlessRunRequest, index: number) => HeadlessOutcome | Promise<HeadlessOutcome>);
 
@@ -199,6 +259,49 @@ describe("runDeepDream: two independent rounds and request shape", () => {
 		expect(fake.requests[0].sessionPersistence).toEqual({ enabled: true, sessionDir: custom });
 	});
 
+	it("keeps the full mode byte-identical when the corpus fits", async () => {
+		await buildProjects(2);
+		const reportPath = await seedOldReport();
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: BUDGET });
+		const events: DeepDreamProgress[] = [];
+		const draft = candidate();
+		const fake = scriptedPort(completed([draft]), completed([draft]));
+
+		const result = await runDeepDream({
+			cfg: makeConfig(fixture.root),
+			ports: { headless: fake.port },
+			onProgress: (event) => events.push(event),
+		});
+
+		expect(fake.requests).toHaveLength(2);
+		for (const request of fake.requests) {
+			expect(request.task.endsWith(corpus.serialized)).toBe(true);
+			expect(request.task).not.toContain(DISTILL_HEADING);
+			expect(embeddedBytes(request.task, CORPUS_HEADING)).toBeLessThanOrEqual(BUDGET);
+		}
+		expect(result).toEqual({
+			reportPath: deepDreamPaths(fixture.root).report,
+			projectCount: 2,
+			entryCount: 2,
+			candidateCount: 1,
+			stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+			mode: "full",
+			corpusBytes: corpus.byteLength,
+			distilledEntryCount: 0,
+			summaryOnlyCitedIds: [],
+		});
+		expect(events).toEqual([
+			{ type: "mode", mode: "full", corpusBytes: corpus.byteLength, maxCorpusBytes: BUDGET },
+		]);
+		const report = await readFile(result.reportPath, "utf8");
+		expect(report).not.toBe(OLD_REPORT);
+		expect(report).toContain(
+			"with complete coverage: every visible entry under `git/` and `local/` was included in full; nothing was sampled, skipped, or truncated.",
+		);
+		expect(report).not.toContain("distilled");
+		expect(report).not.toContain("## Distilled entries");
+	});
+
 	it("exports runDeepDream through the package entrypoint", () => {
 		expect(runDeepDream).toBeTypeOf("function");
 	});
@@ -207,6 +310,7 @@ describe("runDeepDream: two independent rounds and request shape", () => {
 describe("runDeepDream: review restrictions, gate and stats", () => {
 	it("reviews only valid drafts, rejects reviewer additions, and reports exact outcome counts", async () => {
 		await buildProjects(3);
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: BUDGET });
 		const all = ["P001-E001", "P002-E001", "P003-E001"];
 		const thin = ["P001-E001", "P002-E001"];
 		const good = candidate("C01", all, { rule: "首轮规则。" });
@@ -237,6 +341,10 @@ describe("runDeepDream: review restrictions, gate and stats", () => {
 			entryCount: 3,
 			candidateCount: 1,
 			stats: { drafted: 3, reviewKept: 3, rejectedByReview: 1, rejectedByGate: 2 },
+			mode: "full",
+			corpusBytes: corpus.byteLength,
+			distilledEntryCount: 0,
+			summaryOnlyCitedIds: [],
 		});
 		const report = await readFile(result.reportPath, "utf8");
 		expect(report).toContain("审核收紧后的最终规则。");
@@ -255,6 +363,7 @@ describe("runDeepDream: honest zero-result paths", () => {
 		await buildProjects(count);
 		const fake = scriptedPort();
 
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: BUDGET });
 		const result = await runDeepDream({ cfg: makeConfig(fixture.root), ports: { headless: fake.port } });
 
 		expect(fake.requests).toHaveLength(0);
@@ -264,6 +373,10 @@ describe("runDeepDream: honest zero-result paths", () => {
 			entryCount: count,
 			candidateCount: 0,
 			stats: { drafted: 0, reviewKept: 0, rejectedByReview: 0, rejectedByGate: 0 },
+			mode: "full",
+			corpusBytes: corpus.byteLength,
+			distilledEntryCount: 0,
+			summaryOnlyCitedIds: [],
 		});
 		const report = await readFile(result.reportPath, "utf8");
 		expect(report).toContain("Deep dream did not run");
@@ -364,20 +477,6 @@ describe("runDeepDream: failures preserve the previous report", () => {
 			},
 		);
 	}
-
-	it("rejects an over-budget corpus before any model call", async () => {
-		await buildProjects(2);
-		const reportPath = await seedOldReport();
-		const fake = scriptedPort();
-		const cfg = makeConfig(fixture.root, {
-			deepDream: { model: "test/deep-dream", thinkLevel: "high", maxCorpusBytes: 10 },
-		});
-
-		await expect(runDeepDream({ cfg, ports: { headless: fake.port } })).rejects.toThrow(/maxCorpusBytes/);
-
-		expect(fake.requests).toHaveLength(0);
-		await expectOldReport(reportPath);
-	});
 
 	it("resolves a missing model before touching the corpus or calling headless", async () => {
 		await buildProjects(2);
@@ -563,4 +662,338 @@ describe("runDeepDream: zero stats belong to one run", () => {
 			expect(report).not.toContain("- Drafted: 99");
 		},
 	);
+});
+
+describe("runDeepDream: distilled mode", () => {
+	/** 两个项目各两条 entry：a.md 是 1200 字节的大 entry，b.md 是一条小 entry。 */
+	async function bigAndSmallProjects(): Promise<void> {
+		for (const [index, mark] of ["BIG-0", "BIG-1"].entries()) {
+			const dir = await addDeepDreamProject(fixture.root, "git", `project-${index}`);
+			await addDeepDreamEntry(dir, "a.md", { body: bigBody(mark, 1200) });
+			await addDeepDreamEntry(dir, "b.md", { body: "small" });
+			projectDirs.push(dir);
+		}
+	}
+
+	/** P001 一条 1200 字节大 entry、P002 一条小 entry：预算 1500 时恰好只需压缩一次。 */
+	async function oneBigOneSmall(): Promise<void> {
+		const first = await addDeepDreamProject(fixture.root, "git", "project-0");
+		await addDeepDreamEntry(first, "a.md", { body: bigBody("BIG", 1200) });
+		const second = await addDeepDreamProject(fixture.root, "git", "project-1");
+		await addDeepDreamEntry(second, "a.md", { body: "small" });
+		projectDirs.push(first, second);
+	}
+
+	/** 四条 1200 字节的大 entry（每项目两条），用于「一批装多条」的用例。 */
+	async function fourBigEntries(): Promise<void> {
+		for (const [index, marks] of [
+			["BIG-A", "BIG-B"],
+			["BIG-C", "BIG-D"],
+		].entries()) {
+			const dir = await addDeepDreamProject(fixture.root, "git", `project-${index}`);
+			await addDeepDreamEntry(dir, "a.md", { body: bigBody(marks[0], 1200) });
+			await addDeepDreamEntry(dir, "b.md", { body: bigBody(marks[1], 1200) });
+			projectDirs.push(dir);
+		}
+	}
+
+	function distilledConfig(budget: number): MemoryConfig {
+		return makeConfig(fixture.root, {
+			deepDream: { model: "test/deep-dream", thinkLevel: "medium", maxCorpusBytes: budget },
+		});
+	}
+
+	it("distils the largest entries one batch at a time until the view fits, then runs both rounds", async () => {
+		await bigAndSmallProjects();
+		const budget = 1600;
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: BUDGET });
+		expect(corpus.byteLength).toBeGreaterThan(budget);
+		const events: DeepDreamProgress[] = [];
+		// 草案引用两条未被压缩的小 entry：审核轮不必换回大 entry 的全文，视图因此保持原样。
+		const draft = candidate("C01", ["P001-E002", "P002-E002"]);
+		const fake = distilledPort(completed([draft]), completed([draft]));
+
+		const result = await runDeepDream({
+			cfg: distilledConfig(budget),
+			ports: { headless: fake.port },
+			onProgress: (event) => events.push(event),
+		});
+
+		expect(fake.requests).toHaveLength(4);
+		for (const request of fake.requests) {
+			// 压缩调用与两轮分析是同一种请求：同一个模型、同一档位、零工具、同一份会话持久化。
+			expect(request).toMatchObject({
+				cwd: fixture.root,
+				model: "test/deep-dream",
+				effort: "medium",
+				maxTurns: 1,
+				timeoutMs: 600_000,
+				builtinTools: "none",
+				memoryTool: null,
+				sessionPersistence: { enabled: false, sessionDir: deepDreamPaths(fixture.root).sessions },
+			});
+		}
+		const [first, second, synthesis, review] = fake.requests.map((request) => request.task);
+		expect(batchIds(first)).toEqual(["P001-E001"]);
+		expect(batchIds(second)).toEqual(["P002-E001"]);
+		expect(first).toContain("BIG-0");
+		expect(second).toContain("BIG-1");
+		for (const task of [first, second]) {
+			expect(task).not.toContain("small");
+			expect(embeddedBytes(task, DISTILL_HEADING)).toBeLessThanOrEqual(budget);
+		}
+		for (const task of [synthesis, review]) {
+			expect(task).not.toContain(DISTILL_HEADING);
+			expect(task).not.toContain("BIG-0");
+			expect(task).not.toContain("BIG-1");
+			expect(task).toContain("P001-E001 的压缩表述。");
+			expect(task).toContain("P002-E001 的压缩表述。");
+			expect(embeddedBytes(task, CORPUS_HEADING)).toBeLessThanOrEqual(budget);
+		}
+		expect(synthesis).toContain("cross-project memory synthesis agent");
+		expect(review).toContain("independent reviewer");
+		expect(result).toEqual({
+			reportPath: deepDreamPaths(fixture.root).report,
+			projectCount: 2,
+			entryCount: 4,
+			candidateCount: 1,
+			stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+			mode: "distilled",
+			corpusBytes: corpus.byteLength,
+			distilledEntryCount: 2,
+			summaryOnlyCitedIds: [],
+		});
+		expect(events).toEqual([
+			{ type: "mode", mode: "distilled", corpusBytes: corpus.byteLength, maxCorpusBytes: budget },
+			{ type: "distill", batch: 1, entries: 1, distilledTotal: 1 },
+			{ type: "distill", batch: 2, entries: 1, distilledTotal: 2 },
+		]);
+		const report = await readFile(result.reportPath, "utf8");
+		expect(report).toContain("distilled mode");
+		expect(report).toContain("## Distilled entries");
+		expect(report).toContain("- `P001-E001` — a.md");
+		expect(report).toContain("- `P002-E001` — a.md");
+	});
+
+	it("restores full text of cited entries for the review and distils uncited entries first", async () => {
+		const budget = 3200;
+		const first = await addDeepDreamProject(fixture.root, "git", "project-0");
+		await addDeepDreamEntry(first, "a.md", { body: bigBody("CITED", 1500) });
+		await addDeepDreamEntry(first, "b.md", { body: "small-a" });
+		const second = await addDeepDreamProject(fixture.root, "git", "project-1");
+		await addDeepDreamEntry(second, "a.md", { body: bigBody("UNCITED", 1500) });
+		await addDeepDreamEntry(second, "b.md", { body: "small-b" });
+		projectDirs.push(first, second);
+		const events: DeepDreamProgress[] = [];
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: BUDGET });
+		const draft = candidate("C01", ["P001-E001", "P002-E002"]);
+		const fake = distilledPort(completed([draft]), completed([draft]));
+
+		const result = await runDeepDream({
+			cfg: distilledConfig(budget),
+			ports: { headless: fake.port },
+			onProgress: (event) => events.push(event),
+		});
+
+		// 压缩 CITED → 发现 → 审核前补压未被引用的 UNCITED → 审核。
+		expect(fake.requests).toHaveLength(4);
+		const tasks = fake.requests.map((request) => request.task);
+		expect(batchIds(tasks[0])).toEqual(["P001-E001"]);
+		expect(tasks[0]).toContain("CITED");
+		expect(tasks[1]).toContain("cross-project memory synthesis agent");
+		expect(tasks[1]).toContain("UNCITED");
+		expect(tasks[1]).toContain("P001-E001 的压缩表述。");
+		expect(batchIds(tasks[2])).toEqual(["P002-E001"]);
+		expect(tasks[2]).toContain("UNCITED");
+		expect(tasks[3]).toContain("independent reviewer");
+		expect(tasks[3]).toContain(bigBody("CITED", 1500));
+		expect(tasks[3]).not.toContain("UNCITED");
+		expect(tasks[3]).toContain("P002-E001 的压缩表述。");
+		for (const [index, task] of tasks.entries()) {
+			const heading = index === 0 || index === 2 ? DISTILL_HEADING : CORPUS_HEADING;
+			expect(embeddedBytes(task, heading)).toBeLessThanOrEqual(budget);
+		}
+		expect(result.mode).toBe("distilled");
+		expect(result.distilledEntryCount).toBe(2);
+		expect(result.summaryOnlyCitedIds).toEqual([]);
+		expect(result.candidateCount).toBe(1);
+		expect(events).toEqual([
+			{ type: "mode", mode: "distilled", corpusBytes: corpus.byteLength, maxCorpusBytes: budget },
+			{ type: "distill", batch: 1, entries: 1, distilledTotal: 1 },
+			{ type: "distill", batch: 2, entries: 1, distilledTotal: 2 },
+		]);
+	});
+
+	it("marks cited entries the review could only see as summaries", async () => {
+		const budget = 2400;
+		const first = await addDeepDreamProject(fixture.root, "git", "project-0");
+		await addDeepDreamEntry(first, "a.md", { body: bigBody("CITED-A", 1500) });
+		const second = await addDeepDreamProject(fixture.root, "git", "project-1");
+		await addDeepDreamEntry(second, "a.md", { body: bigBody("CITED-B", 1500) });
+		projectDirs.push(first, second);
+		const draft = candidate("C01", ["P001-E001", "P002-E001"]);
+		const fake = distilledPort(completed([draft]), completed([draft]));
+
+		const result = await runDeepDream({ cfg: distilledConfig(budget), ports: { headless: fake.port } });
+
+		// 初始只压 CITED-A；审核视图换回它的全文后装不下，又没有未被引用的大 entry，
+		// 于是给 CITED-B 补压一次，再按语料顺序把 CITED-A 放回表述。
+		expect(fake.requests).toHaveLength(4);
+		const tasks = fake.requests.map((request) => request.task);
+		expect(batchIds(tasks[0])).toEqual(["P001-E001"]);
+		expect(batchIds(tasks[2])).toEqual(["P002-E001"]);
+		const review = tasks[3];
+		expect(review).toContain("independent reviewer");
+		expect(review).toContain(bigBody("CITED-B", 1500));
+		expect(review).not.toContain("CITED-A");
+		expect(review).toContain("P001-E001 的压缩表述。");
+		expect(embeddedBytes(review, CORPUS_HEADING)).toBeLessThanOrEqual(budget);
+		expect(result.summaryOnlyCitedIds).toEqual(["P001-E001"]);
+		expect(result.distilledEntryCount).toBe(2);
+		expect(result.stats.rejectedByGate).toBe(1);
+		expect(result.candidateCount).toBe(0);
+		const report = await readFile(result.reportPath, "utf8");
+		expect(report).toContain("The review saw these cited entries as summaries only: P001-E001.");
+	});
+
+	it("packs distill batches by the real embedded payload, not the flat per-entry estimate", async () => {
+		await fourBigEntries();
+		const budget = 2850;
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: BUDGET });
+		const largest = ["P001-E001", "P001-E002"].map((id) => corpus.entriesById.get(id));
+		expect(largest[0]).toBeDefined();
+		expect(largest[1]).toBeDefined();
+		if (largest[0] === undefined || largest[1] === undefined) throw new Error("fixture entries are missing");
+		// 两条的扁平字节之和装得下预算，但嵌进批数据后的真实 JSON 更大：必须按真实字节从批尾移出。
+		expect(deepDreamEntryBytes(largest[0]) + deepDreamEntryBytes(largest[1])).toBeLessThanOrEqual(budget);
+		const fake = distilledPort(completed([]));
+
+		const result = await runDeepDream({ cfg: distilledConfig(budget), ports: { headless: fake.port } });
+
+		expect(fake.requests).toHaveLength(4);
+		const batches = fake.requests.slice(0, 3).map((request) => request.task);
+		for (const task of batches) {
+			expect(batchIds(task)).toHaveLength(1);
+			expect(embeddedBytes(task, DISTILL_HEADING)).toBeLessThanOrEqual(budget);
+		}
+		expect(batches[0]).toContain("BIG-A");
+		expect(batches[0]).not.toContain("BIG-B");
+		expect(embeddedBytes(fake.requests[3].task, CORPUS_HEADING)).toBeLessThanOrEqual(budget);
+		expect(result.mode).toBe("distilled");
+		expect(result.distilledEntryCount).toBe(3);
+	});
+
+	it("fails naming a single entry larger than the budget", async () => {
+		const first = await addDeepDreamProject(fixture.root, "git", "project-0");
+		await addDeepDreamEntry(first, "a.md", { body: bigBody("X", 3000) });
+		const second = await addDeepDreamProject(fixture.root, "git", "project-1");
+		await addDeepDreamEntry(second, "a.md", { body: "small" });
+		const reportPath = await seedOldReport();
+		const fake = scriptedPort();
+
+		await expect(
+			runDeepDream({ cfg: distilledConfig(2400), ports: { headless: fake.port } }),
+		).rejects.toThrow(/P001-E001.*bytes, larger than the deepDream.maxCorpusBytes budget/);
+
+		expect(fake.requests).toHaveLength(0);
+		await expectOldReport(reportPath);
+	});
+
+	it("fails when even every distilled entry cannot fit", async () => {
+		// 两条 entry 都比预估表述还小：没有可压缩的 entry，而视图本身就超过 60 字节。
+		for (const index of [0, 1]) {
+			const dir = await addDeepDreamProject(fixture.root, "git", `project-${index}`);
+			await addDeepDreamEntry(dir, "a.md", { body: "Y" });
+		}
+		const reportPath = await seedOldReport();
+		const fake = scriptedPort();
+
+		await expect(runDeepDream({ cfg: distilledConfig(60), ports: { headless: fake.port } })).rejects.toThrow(
+			/even with every entry distilled.*maxCorpusBytes/,
+		);
+
+		expect(fake.requests).toHaveLength(0);
+		await expectOldReport(reportPath);
+	});
+
+	it("a distillation reply that misses an entry fails before synthesis", async () => {
+		await fourBigEntries();
+		const reportPath = await seedOldReport();
+		const fake = scriptedPort((request) => {
+			expect(request.task).toContain(DISTILL_HEADING);
+			const ids = batchIds(request.task);
+			expect(ids.length).toBeGreaterThan(1);
+			return {
+				status: "completed",
+				text: JSON.stringify({ statements: [{ id: ids[0], statement: `${ids[0]} 的压缩表述。` }] }),
+			};
+		});
+
+		await expect(runDeepDream({ cfg: distilledConfig(4800), ports: { headless: fake.port } })).rejects.toThrow(
+			/does not match the batch.*missing/,
+		);
+
+		expect(fake.requests).toHaveLength(1);
+		await expectOldReport(reportPath);
+	});
+
+	it("aborts during distillation when the caller cancels on the mode event", async () => {
+		await oneBigOneSmall();
+		const reportPath = await seedOldReport();
+		const controller = new AbortController();
+		const fake = scriptedPort();
+
+		await expect(
+			runDeepDream({
+				cfg: distilledConfig(1500),
+				ports: { headless: fake.port },
+				signal: controller.signal,
+				onProgress: (event) => {
+					if (event.type === "mode") controller.abort();
+				},
+			}),
+		).rejects.toThrow(/aborted/);
+
+		expect(fake.requests).toHaveLength(0);
+		await expectOldReport(reportPath);
+	});
+
+	it("source changes during a distilled run still fail before publishing", async () => {
+		await oneBigOneSmall();
+		const reportPath = await seedOldReport();
+		const entryPath = join(projectDirs[0], "a.md");
+		const fake = distilledPort(async () => {
+			await writeFile(entryPath, `${await readFile(entryPath, "utf8")}\nmutation during a distilled run\n`, "utf8");
+			return completed([]);
+		});
+
+		await expect(runDeepDream({ cfg: distilledConfig(1500), ports: { headless: fake.port } })).rejects.toThrow(
+			/sources changed/,
+		);
+
+		expect(fake.requests).toHaveLength(2);
+		await expectOldReport(reportPath);
+	});
+
+	it("a model call that does not complete names the view size", async () => {
+		await oneBigOneSmall();
+		const reportPath = await seedOldReport();
+		const fake = distilledPort({ status: "incomplete", cause: "max-tokens" });
+
+		const error = await runDeepDream({ cfg: distilledConfig(1500), ports: { headless: fake.port } }).then(
+			() => null,
+			(reason: unknown) => reason as Error,
+		);
+
+		expect(fake.requests).toHaveLength(2);
+		// 语料标题之后是「一个换行 + 视图」；去掉那个换行才是视图本身的字节数。
+		const bytes = Buffer.byteLength(embeddedAfter(fake.requests[1].task, CORPUS_HEADING).slice(1), "utf8");
+		expect(bytes).toBeLessThanOrEqual(1500);
+		expect(error).toBeInstanceOf(Error);
+		if (error === null) throw new Error("the run should have failed");
+		expect(error.message).toContain("synthesis");
+		expect(error.message).toContain(`embedded a ${bytes}-byte corpus view, about ${Math.round(bytes / 3.3)} tokens`);
+		expect(error.message).toContain("deepDream.maxCorpusBytes");
+		await expectOldReport(reportPath);
+	});
 });

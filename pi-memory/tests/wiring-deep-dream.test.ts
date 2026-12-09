@@ -26,6 +26,10 @@ function deepDreamResult(over: Partial<DeepDreamResult> = {}): DeepDreamResult {
 		entryCount: 12,
 		candidateCount: 2,
 		stats: { drafted: 2, reviewKept: 2, rejectedByReview: 0, rejectedByGate: 0 },
+		mode: "full",
+		corpusBytes: 4096,
+		distilledEntryCount: 0,
+		summaryOnlyCitedIds: [],
 		...over,
 	};
 }
