@@ -225,14 +225,22 @@ describe("parseDeepDreamStatements: 严格校验模型输出", () => {
 		]);
 	});
 
-	it("前后有说明文字时整轮失败", () => {
-		const text = `这是压缩结果：\n{"statements":[{"id":"P001-E001","statement":"甲。"}]}\n以上。`;
-		expect(thrownBy(() => parseDeepDreamStatements(text, expected)).message).toContain("not valid JSON");
+	it("前后有说明文字时整轮失败，且文案不回显原文", () => {
+		const prose = "这是压缩结果";
+		const text = `${prose}：\n{"statements":[{"id":"P001-E001","statement":"甲。"}]}\n以上。`;
+		const message = thrownBy(() => parseDeepDreamStatements(text, expected)).message;
+		expect(message).toContain("not valid JSON");
+		// 原文可能带着记忆正文：解析器的消息（`Unexpected token '这', "这是…"`）不许进错误。
+		expect(message).not.toContain(prose);
+		expect(message).not.toContain("Unexpected");
 	});
 
-	it("``` 围栏不做剥除，同样整轮失败", () => {
+	it("``` 围栏不做剥除，同样整轮失败，且文案不回显原文", () => {
 		const text = '```json\n{"statements":[{"id":"P001-E001","statement":"甲。"}]}\n```';
-		expect(thrownBy(() => parseDeepDreamStatements(text, expected)).message).toContain("not valid JSON");
+		const message = thrownBy(() => parseDeepDreamStatements(text, expected)).message;
+		expect(message).toContain("not valid JSON");
+		expect(message).not.toContain("```");
+		expect(message).not.toContain("Unexpected");
 	});
 
 	it("缺一个 ID 时点名 missing", () => {

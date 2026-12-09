@@ -110,10 +110,6 @@ export function buildDeepDreamDistillPrompt(entries: readonly DeepDreamSourceEnt
 	].join("\n");
 }
 
-function describeError(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * 解析并校验压缩输出，返回 ID → 表述（按批内顺序）。
  *
@@ -132,9 +128,10 @@ export function parseDeepDreamStatements(
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
-	} catch (error) {
-		// 不回显原文：整段输出可能很长，也可能带着记忆正文里的敏感片段。
-		throw new Error(`deep-dream distillation output is not valid JSON: ${describeError(error)}`);
+	} catch {
+		// 文案固定、不拼接解析器的消息：V8 会在消息里回显一段原文（`Unexpected token '这', "这是…"`），
+		// 而整段输出可能很长，也可能带着记忆正文里的敏感片段。
+		throw new Error("deep-dream distillation output is not valid JSON");
 	}
 	const malformed = "deep-dream distillation output must be a JSON object with a statements array";
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(malformed);
