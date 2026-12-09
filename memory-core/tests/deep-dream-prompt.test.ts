@@ -35,6 +35,10 @@ const DISTILLED_NOTE =
 const DISTILLED_REVIEW_NOTE =
 	"For an entry you only see as a distilled summary, do not confirm a claim that depends on details you cannot see.";
 
+/** 压缩模式下审核视图与发现视图可能不同，不能声称两轮看到逐字相同的文本。 */
+const DISTILLED_REVIEW_VIEW_NOTE =
+	"In distilled mode, this review view is not necessarily the drafting view verbatim: cited entries are restored to full text where possible, and other entries may be distilled to fit the budget.";
+
 let fixture: DeepDreamFixture;
 
 beforeEach(async () => {
@@ -138,9 +142,13 @@ describe("deep-dream prompts: the analysis view", () => {
 		const corpus = await buildCorpus(2);
 		const view = buildDeepDreamView(corpus, new Map([[corpus.projects[0].entries[0].id, "压缩表述。"]]));
 
-		expect(buildDeepDreamReviewPrompt(corpus, view, draftOf(corpus))).toContain(DISTILLED_REVIEW_NOTE);
-		// 综合轮没有审核职责，不得凭一套审核措辞把草案写窄
-		expect(buildDeepDreamSynthesisPrompt(corpus, view)).not.toContain(DISTILLED_REVIEW_NOTE);
+		const review = buildDeepDreamReviewPrompt(corpus, view, draftOf(corpus));
+		expect(review).toContain(DISTILLED_REVIEW_NOTE);
+		expect(review).toContain(DISTILLED_REVIEW_VIEW_NOTE);
+		// 综合轮没有审核职责，也不是事后重建的视图，不得凭一套审核措辞把草案写窄。
+		const synthesis = buildDeepDreamSynthesisPrompt(corpus, view);
+		expect(synthesis).not.toContain(DISTILLED_REVIEW_NOTE);
+		expect(synthesis).not.toContain(DISTILLED_REVIEW_VIEW_NOTE);
 	});
 
 	it("says nothing about distilled entries when the view is the full corpus", async () => {
@@ -155,6 +163,7 @@ describe("deep-dream prompts: the analysis view", () => {
 			expect(occurrences(prompt, "distilled")).toBe(0);
 			expect(prompt).not.toContain(DISTILLED_NOTE);
 			expect(prompt).not.toContain(DISTILLED_REVIEW_NOTE);
+			expect(prompt).not.toContain(DISTILLED_REVIEW_VIEW_NOTE);
 			// 全量模式的段落顺序不变：语料章节紧跟空的说明位，标题与正文之间什么都不插
 			expect(prompt.endsWith(`\n\n${CORPUS_HEADING}\n${corpus.serialized}`)).toBe(true);
 		}

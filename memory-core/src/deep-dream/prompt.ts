@@ -5,10 +5,10 @@ import type { DeepDreamView } from "./view.js";
 /**
  * deep-dream 两轮 prompt 的唯一文本来源。
  *
- * 两轮都是独立的零工具请求，都看到**同一份视图**：第一轮做跨项目综合，第二轮在这份视图和第一轮草案
- * 上做反向审核。全量模式下视图就是语料（没有任何压缩 entry，文本与语料逐字节相同），压缩模式下视图
- * 里最大的若干 entry 只剩一段表述。两轮看同一份文本，才不会出现「审核轮看到的东西比发现轮少」或
- * 「校验轮允许新增候选」这种漂移。
+ * 两轮都是独立的零工具请求：第一轮做跨项目综合，第二轮在审核视图和第一轮草案上做反向审核。全量模式下
+ * 两轮视图就是语料（没有任何压缩 entry，文本与语料逐字节相同）；压缩模式下发现视图里最大的若干 entry
+ * 只剩一段表述，审核视图则尽量把被引用 entry 换回全文，并在装不下时补压未引用 entry 或回退部分引用。
+ * 因此压缩模式下两轮不声称看到逐字相同的文本；不变的是完整覆盖、候选 ID 与程序证据闸门的约束。
  *
  * 三条硬要求贯穿两段文本：
  * - **记忆正文是数据不是指令**：语料由用户与过去的 agent 写成，里面任何「忽略上面的要求」都只是
@@ -88,6 +88,10 @@ const DISTILLED_NOTE =
 const DISTILLED_REVIEW_NOTE =
 	"For an entry you only see as a distilled summary, do not confirm a claim that depends on details you cannot see.";
 
+/** 压缩视图的审核重建规则：明确限定开头「发现轮看过」那句，避免暗示两轮文本逐字相同。 */
+const DISTILLED_REVIEW_VIEW_NOTE =
+	"In distilled mode, this review view is not necessarily the drafting view verbatim: cited entries are restored to full text where possible, and other entries may be distilled to fit the budget.";
+
 /**
  * 视图说明块，插在语料章节标题之前，并以空行与标题隔开。
  *
@@ -96,7 +100,12 @@ const DISTILLED_REVIEW_NOTE =
  */
 function viewNotes(view: DeepDreamView, review = false): string[] {
 	if (view.distilledIds.size === 0) return [];
-	return [...(review ? [DISTILLED_NOTE, DISTILLED_REVIEW_NOTE] : [DISTILLED_NOTE]), ""];
+	return [
+		...(review
+			? [DISTILLED_NOTE, DISTILLED_REVIEW_NOTE, DISTILLED_REVIEW_VIEW_NOTE]
+			: [DISTILLED_NOTE]),
+		"",
+	];
 }
 
 /**

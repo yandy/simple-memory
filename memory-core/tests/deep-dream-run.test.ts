@@ -388,6 +388,40 @@ describe("runDeepDream: honest zero-result paths", () => {
 		expect(report).not.toContain("complete coverage");
 	});
 
+	it("reports full mode without a distilled warning when an over-budget corpus has too few projects", async () => {
+		const dir = await addDeepDreamProject(fixture.root, "git", "only-project");
+		await addDeepDreamEntry(dir, "a.md", { body: bigBody("OVER-BUDGET", 1200) });
+		const budget = 300;
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: budget });
+		expect(corpus.byteLength).toBeGreaterThan(budget);
+		const events: DeepDreamProgress[] = [];
+		const fake = scriptedPort();
+
+		const result = await runDeepDream({
+			cfg: makeConfig(fixture.root, {
+				deepDream: { model: "test/deep-dream", thinkLevel: "medium", maxCorpusBytes: budget },
+			}),
+			ports: { headless: fake.port },
+			onProgress: (event) => events.push(event),
+		});
+
+		expect(fake.requests).toHaveLength(0);
+		expect(result).toMatchObject({
+			projectCount: 1,
+			mode: "full",
+			corpusBytes: corpus.byteLength,
+			distilledEntryCount: 0,
+			summaryOnlyCitedIds: [],
+		});
+		expect(events).toEqual([
+			{ type: "mode", mode: "full", corpusBytes: corpus.byteLength, maxCorpusBytes: budget },
+		]);
+		const report = await readFile(result.reportPath, "utf8");
+		expect(report).toContain("Deep dream did not run");
+		expect(report).not.toContain("distilled");
+		expect(report).not.toContain("Distilled entries");
+	});
+
 	it("skips review for an empty draft but still detects a source mutation before publication", async () => {
 		await buildProjects(2);
 		const reportPath = await seedOldReport();
@@ -840,24 +874,55 @@ describe("runDeepDream: distilled mode", () => {
 
 		const result = await runDeepDream({ cfg: distilledConfig(budget), ports: { headless: fake.port } });
 
-		// 初始只压 CITED-A；审核视图换回它的全文后装不下，又没有未被引用的大 entry，
-		// 于是给 CITED-B 补压一次，再按语料顺序把 CITED-A 放回表述。
-		expect(fake.requests).toHaveLength(4);
+		// 初始只压 CITED-A；审核轮把 CITED-A 放回表述后已经装下，CITED-B 保持全文，绝不能白压一次。
+		expect(fake.requests).toHaveLength(3);
 		const tasks = fake.requests.map((request) => request.task);
 		expect(batchIds(tasks[0])).toEqual(["P001-E001"]);
-		expect(batchIds(tasks[2])).toEqual(["P002-E001"]);
-		const review = tasks[3];
+		const review = tasks[2];
 		expect(review).toContain("independent reviewer");
 		expect(review).toContain(bigBody("CITED-B", 1500));
 		expect(review).not.toContain("CITED-A");
 		expect(review).toContain("P001-E001 的压缩表述。");
 		expect(embeddedBytes(review, CORPUS_HEADING)).toBeLessThanOrEqual(budget);
 		expect(result.summaryOnlyCitedIds).toEqual(["P001-E001"]);
-		expect(result.distilledEntryCount).toBe(2);
+		expect(result.distilledEntryCount).toBe(1);
 		expect(result.stats.rejectedByGate).toBe(1);
 		expect(result.candidateCount).toBe(0);
 		const report = await readFile(result.reportPath, "utf8");
 		expect(report).toContain("The review saw these cited entries as summaries only: P001-E001.");
+		const distilledSection = report.split("## Distilled entries")[1];
+		expect(distilledSection).toContain("P001-E001");
+		expect(distilledSection).not.toContain("P002-E001");
+	});
+
+	it("presents a supplementarily distilled cited entry as a summary and counts it once", async () => {
+		const budget = 2400;
+		const first = await addDeepDreamProject(fixture.root, "git", "project-0");
+		await addDeepDreamEntry(first, "a.md", { body: bigBody("CITED-SMALLER", 1400) });
+		const second = await addDeepDreamProject(fixture.root, "git", "project-1");
+		await addDeepDreamEntry(second, "a.md", { body: bigBody("CITED-LARGER", 1600) });
+		projectDirs.push(first, second);
+		const draft = candidate("C01", ["P001-E001", "P002-E001"]);
+		const fake = distilledPort(completed([draft]), completed([draft]));
+
+		const result = await runDeepDream({ cfg: distilledConfig(budget), ports: { headless: fake.port } });
+
+		// 较大的 P002 在发现前压缩；审核溢出时才补压 P001，并把 P001 以表述留在审核视图里。
+		expect(fake.requests).toHaveLength(4);
+		const tasks = fake.requests.map((request) => request.task);
+		expect(batchIds(tasks[0])).toEqual(["P002-E001"]);
+		expect(batchIds(tasks[2])).toEqual(["P001-E001"]);
+		const review = tasks[3];
+		expect(review).not.toContain("CITED-SMALLER");
+		expect(review).not.toContain("CITED-LARGER");
+		expect(review).toContain("P001-E001 的压缩表述。");
+		expect(review).toContain("P002-E001 的压缩表述。");
+		expect(result.summaryOnlyCitedIds).toEqual(["P001-E001", "P002-E001"]);
+		expect(result.distilledEntryCount).toBe(2);
+		const report = await readFile(result.reportPath, "utf8");
+		const distilledSection = report.split("## Distilled entries")[1];
+		expect(distilledSection.match(/P001-E001/g)).toHaveLength(1);
+		expect(distilledSection.match(/P002-E001/g)).toHaveLength(1);
 	});
 
 	it("rejects review-added evidence that the review saw only as a summary", async () => {
@@ -954,13 +1019,21 @@ describe("runDeepDream: distilled mode", () => {
 			const dir = await addDeepDreamProject(fixture.root, "git", `project-${index}`);
 			await addDeepDreamEntry(dir, "a.md", { body: "Y" });
 		}
+		const corpus = await collectDeepDreamCorpus(fixture.root, { maxCorpusBytes: 300 });
 		const reportPath = await seedOldReport();
 		const fake = scriptedPort();
 
-		await expect(runDeepDream({ cfg: distilledConfig(300), ports: { headless: fake.port } })).rejects.toThrow(
-			/even with every entry distilled.*maxCorpusBytes/,
+		const error = await runDeepDream({ cfg: distilledConfig(300), ports: { headless: fake.port } }).then(
+			() => null,
+			(reason: unknown) => reason as Error,
 		);
 
+		expect(error).toBeInstanceOf(Error);
+		if (error === null) throw new Error("the run should have failed");
+		expect(error.message).toContain("even with every entry distilled");
+		expect(error.message).toContain(`${corpus.byteLength - 300} bytes over`);
+		expect(error.message).toContain("deepDream.maxCorpusBytes");
+		expect(error.message).toContain("multi-level merging is not provided");
 		expect(fake.requests).toHaveLength(0);
 		await expectOldReport(reportPath);
 	});
@@ -986,6 +1059,54 @@ describe("runDeepDream: distilled mode", () => {
 		await expectOldReport(reportPath);
 	});
 
+	it.each([
+		{
+			name: "unknown ID",
+			statements: (id: string) => [
+				{ id, statement: "合法表述。" },
+				{ id: "P002-E999", statement: "未知 ID 的表述。" },
+			],
+			violation: "does not match the batch: unknown P002-E999",
+		},
+		{
+			name: "duplicate ID",
+			statements: (id: string) => [
+				{ id, statement: "合法表述。" },
+				{ id, statement: "重复表述。" },
+			],
+			violation: "does not match the batch: duplicate P001-E001",
+		},
+		{
+			name: "empty statement",
+			statements: (id: string) => [{ id, statement: "   " }],
+			violation: "statement for P001-E001 is empty",
+		},
+		{
+			name: "over-long statement",
+			statements: (id: string) => [{ id, statement: "字".repeat(300) }],
+			violation: "statement for P001-E001 is 900 bytes, over the 768 limit",
+		},
+	])("rejects a distillation reply with an $name before synthesis", async ({ statements, violation }) => {
+		await oneBigOneSmall();
+		const reportPath = await seedOldReport();
+		const fake = scriptedPort((request) => {
+			const [id] = batchIds(request.task);
+			return { status: "completed", text: JSON.stringify({ statements: statements(id) }) };
+		});
+
+		const error = await runDeepDream({ cfg: distilledConfig(1500), ports: { headless: fake.port } }).then(
+			() => null,
+			(reason: unknown) => reason as Error,
+		);
+
+		expect(error).toBeInstanceOf(Error);
+		if (error === null) throw new Error("the run should have failed");
+		expect(error.message).toContain(violation);
+		expect(fake.requests).toHaveLength(1);
+		expect(fake.requests[0].task).toContain(DISTILL_HEADING);
+		await expectOldReport(reportPath);
+	});
+
 	it("aborts during distillation when the caller cancels on the mode event", async () => {
 		await oneBigOneSmall();
 		const reportPath = await seedOldReport();
@@ -1007,6 +1128,80 @@ describe("runDeepDream: distilled mode", () => {
 		await expectOldReport(reportPath);
 	});
 
+	it("honors cancellation on the mode event when nothing is distillable", async () => {
+		for (const index of [0, 1]) {
+			const dir = await addDeepDreamProject(fixture.root, "git", `project-${index}`);
+			await addDeepDreamEntry(dir, "a.md", { body: "Y" });
+		}
+		const reportPath = await seedOldReport();
+		const controller = new AbortController();
+		const reason = new Error("cancelled by the mode notification");
+		const fake = scriptedPort();
+
+		await expect(
+			runDeepDream({
+				cfg: distilledConfig(300),
+				ports: { headless: fake.port },
+				signal: controller.signal,
+				onProgress: (event) => {
+					if (event.type === "mode") controller.abort(reason);
+				},
+			}),
+		).rejects.toBe(reason);
+
+		expect(fake.requests).toHaveLength(0);
+		await expectOldReport(reportPath);
+	});
+
+	it("stops after the first distillation batch when its progress callback cancels", async () => {
+		await bigAndSmallProjects();
+		const reportPath = await seedOldReport();
+		const controller = new AbortController();
+		const reason = new Error("cancelled between distillation batches");
+		const fake = scriptedPort((request) => distillReply(request));
+
+		await expect(
+			runDeepDream({
+				cfg: distilledConfig(1600),
+				ports: { headless: fake.port },
+				signal: controller.signal,
+				onProgress: (event) => {
+					if (event.type === "distill" && event.batch === 1) controller.abort(reason);
+				},
+			}),
+		).rejects.toBe(reason);
+
+		expect(fake.requests).toHaveLength(1);
+		expect(fake.requests[0].task).toContain(DISTILL_HEADING);
+		await expectOldReport(reportPath);
+	});
+
+	it("stops after the last distillation batch without starting synthesis", async () => {
+		await bigAndSmallProjects();
+		const reportPath = await seedOldReport();
+		const controller = new AbortController();
+		const reason = new Error("cancelled in the last distillation reply");
+		const fake = scriptedPort(
+			(request) => distillReply(request),
+			(request) => {
+				controller.abort(reason);
+				return distillReply(request);
+			},
+		);
+
+		await expect(
+			runDeepDream({
+				cfg: distilledConfig(1600),
+				ports: { headless: fake.port },
+				signal: controller.signal,
+			}),
+		).rejects.toBe(reason);
+
+		expect(fake.requests).toHaveLength(2);
+		expect(fake.requests.every((request) => request.task.includes(DISTILL_HEADING))).toBe(true);
+		await expectOldReport(reportPath);
+	});
+
 	it("source changes during a distilled run still fail before publishing", async () => {
 		await oneBigOneSmall();
 		const reportPath = await seedOldReport();
@@ -1023,6 +1218,40 @@ describe("runDeepDream: distilled mode", () => {
 		expect(fake.requests).toHaveLength(2);
 		await expectOldReport(reportPath);
 	});
+
+	it.each(["distill", "review"] as const)(
+		"a non-completed %s call names its actual embedded payload size",
+		async (phase) => {
+			await oneBigOneSmall();
+			const reportPath = await seedOldReport();
+			const outcome: IncompleteOutcome = { status: "incomplete", cause: "max-tokens" };
+			const draft = candidate();
+			const fake =
+				phase === "distill"
+					? scriptedPort(outcome)
+					: distilledPort(completed([draft]), outcome);
+
+			const error = await runDeepDream({ cfg: distilledConfig(1500), ports: { headless: fake.port } }).then(
+				() => null,
+				(reason: unknown) => reason as Error,
+			);
+
+			const expectedRequests = phase === "distill" ? 1 : 3;
+			expect(fake.requests).toHaveLength(expectedRequests);
+			const request = fake.requests[expectedRequests - 1];
+			const heading = phase === "distill" ? DISTILL_HEADING : CORPUS_HEADING;
+			const bytes = Buffer.byteLength(embeddedAfter(request.task, heading).slice(1), "utf8");
+			const payload = phase === "distill" ? "distillation payload" : "corpus view";
+			expect(error).toBeInstanceOf(Error);
+			if (error === null) throw new Error("the run should have failed");
+			expect(error.message).toContain(`${phase} did not complete`);
+			expect(error.message).toContain(
+				`embedded a ${bytes}-byte ${payload}, about ${Math.round(bytes / 3.3)} tokens`,
+			);
+			expect(error.message).toContain("deepDream.maxCorpusBytes");
+			await expectOldReport(reportPath);
+		},
+	);
 
 	it("a model call that does not complete names the view size", async () => {
 		await oneBigOneSmall();

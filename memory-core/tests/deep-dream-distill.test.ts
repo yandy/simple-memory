@@ -276,6 +276,23 @@ describe("parseDeepDreamStatements: 严格校验模型输出", () => {
 		expect(message).toContain("duplicate P001-E001");
 	});
 
+	it.each(["unknown", "duplicate"] as const)("不回显 %s 的多行非法 ID，只报告数量", (kind) => {
+		const sentinel = "PRIVATE-MEMORY-SENTINEL\n第二行也是敏感正文";
+		const statements = [
+			{ id: "P001-E001", statement: "甲。" },
+			{ id: "P001-E002", statement: "乙。" },
+			{ id: sentinel, statement: "丙。" },
+			...(kind === "duplicate" ? [{ id: sentinel, statement: "丙（第二遍）。" }] : []),
+		];
+		const message = thrownBy(() => parseDeepDreamStatements(JSON.stringify({ statements }), expected)).message;
+
+		expect(message).toContain("does not match the batch");
+		expect(message).toContain(`1 ${kind} id`);
+		expect(message).not.toContain("PRIVATE-MEMORY-SENTINEL");
+		expect(message).not.toContain("第二行也是敏感正文");
+		expect(message).not.toContain("\n");
+	});
+
 	it("空表述（含只有空白）整轮失败", () => {
 		const text = JSON.stringify({
 			statements: [

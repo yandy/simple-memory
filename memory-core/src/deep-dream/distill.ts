@@ -110,14 +110,28 @@ export function buildDeepDreamDistillPrompt(entries: readonly DeepDreamSourceEnt
 	].join("\n");
 }
 
+/** 模型输出里只有这个形状的标识符可以进入错误文案；其余值可能夹着换行、隐私或记忆正文。 */
+const ENTRY_ID_SHAPE = /^P\d{3}-E\d{3}$/;
+
+/** 合法 ID 逐项点名；畸形 ID 只报数量，绝不把模型控制的原始字符串拼进错误。 */
+function formatIdIssue(kind: "unknown" | "duplicate", ids: readonly string[]): string {
+	const safe = ids.filter((id) => ENTRY_ID_SHAPE.test(id));
+	const concealed = ids.length - safe.length;
+	return [
+		...(safe.length > 0 ? [`${kind} ${safe.join(", ")}`] : []),
+		...(concealed > 0 ? [`${concealed} ${kind} ${concealed === 1 ? "id" : "ids"}`] : []),
+	].join(", ");
+}
+
 /**
  * 解析并校验压缩输出，返回 ID → 表述（按批内顺序）。
  *
  * 三条防线，任何一条不过都整轮失败，不修补、不跳过：
  * - `JSON.parse` 整段文本：不剥围栏、不抠其中的 `{`。模型的「顺便说明」经常与 JSON 冲突，靠正则
  *   提取只会把两份说法混成一份。
- * - ID 集合必须与批内集合完全相同：缺失、未知、重复都点名报出，因为三种情况都意味着视图里某条
- *   entry 会既没有全文也没有表述，或者两条 entry 抢一段表述。
+ * - ID 集合必须与批内集合完全相同：缺失、未知、重复都报出；合法形状的 ID 可以点名，模型伪造的
+ *   畸形 ID 只报数量，因为三种情况都意味着视图里某条 entry 会既没有全文也没有表述，或者两条 entry
+ *   抢一段表述，而错误通道不能把模型控制的任意文本当成可信标识符回显。
  * - 表述在 `trim()` 后非空、且不超过 UTF-8 字节上限。返回的也是 `trim()` 后的文本：视图的字节预算
  *   按这段文本计，留着首尾空白只会让估算与真实字节数悄悄分家。
  */
@@ -148,7 +162,7 @@ export function parseDeepDreamStatements(
 		statementsById.set(record.id, record.statement);
 	}
 
-	// 三类问题一次报完：模型需要看到全部差异才能一次改对，用户也需要知道缺的是哪几条。
+	// 三类问题一次报完；expected 里的 missing ID 来自程序语料，unknown / duplicate 则必须过滤模型文本。
 	const expectedIds = new Set(expected.map((entry) => entry.id));
 	const missing = [...expectedIds].filter((id) => !counts.has(id)).sort();
 	const unknown = [...counts.keys()].filter((id) => !expectedIds.has(id)).sort();
@@ -156,8 +170,8 @@ export function parseDeepDreamStatements(
 	if (missing.length > 0 || unknown.length > 0 || duplicate.length > 0) {
 		const issues = [
 			...(missing.length > 0 ? [`missing ${missing.join(", ")}`] : []),
-			...(unknown.length > 0 ? [`unknown ${unknown.join(", ")}`] : []),
-			...(duplicate.length > 0 ? [`duplicate ${duplicate.join(", ")}`] : []),
+			...(unknown.length > 0 ? [formatIdIssue("unknown", unknown)] : []),
+			...(duplicate.length > 0 ? [formatIdIssue("duplicate", duplicate)] : []),
 		];
 		throw new Error(`deep-dream distillation output does not match the batch: ${issues.join("; ")}`);
 	}

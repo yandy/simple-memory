@@ -81,8 +81,8 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 /**
- * 任一模型调用没有完成时的文案：除了阶段与原因，还给出这次调用**实际嵌入**的语料视图字节数与约略
- * token 数（按 3.3 字节/token 的保守比例），让上下文不够用的用户直接知道该调低哪个配置键。
+ * 任一模型调用没有完成时的文案：除了阶段与原因，还给出这次调用**实际嵌入**的语料视图或压缩负载
+ * 字节数与约略 token 数（按 3.3 字节/token 的保守比例），让上下文不够用的用户直接知道该调低哪个配置键。
  */
 function nonCompletedError(
 	phase: Phase,
@@ -90,7 +90,8 @@ function nonCompletedError(
 	embeddedBytes: number,
 ): Error {
 	const prefix = `deep-dream ${phase} did not complete: ${outcome.status}`;
-	const size = ` (this call embedded a ${embeddedBytes}-byte corpus view, about ${Math.round(embeddedBytes / 3.3)} tokens; lower deepDream.maxCorpusBytes if the model's context is smaller)`;
+	const payload = phase === "distill" ? "distillation payload" : "corpus view";
+	const size = ` (this call embedded a ${embeddedBytes}-byte ${payload}, about ${Math.round(embeddedBytes / 3.3)} tokens; lower deepDream.maxCorpusBytes if the model's context is smaller)`;
 	if (outcome.status === "no-output") return new Error(`${prefix}${size}`);
 	const detail = outcome.status === "not-run" && outcome.detail !== undefined ? `: ${outcome.detail}` : "";
 	return new Error(`${prefix} (${outcome.cause})${detail}${size}`);
@@ -181,8 +182,11 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 
 		const statements = new Map<string, string>();
 		let view = buildDeepDreamView(corpus, statements);
-		const mode: "full" | "distilled" = view.byteLength <= budget ? "full" : "distilled";
+		// 项目不足时不会发起任何模型调用，语料是否超预算都不构成一次压缩分析，也不应触发宿主警告。
+		const mode: "full" | "distilled" =
+			view.byteLength <= budget || corpus.projects.length < 2 ? "full" : "distilled";
 		ctx.onProgress?.({ type: "mode", mode, corpusBytes: corpus.byteLength, maxCorpusBytes: budget });
+		throwIfAborted(ctx.signal);
 		let distillBatches = 0;
 
 		const oversizedEntry = (entry: DeepDreamSourceEntry, bytes: number): Error =>
@@ -197,7 +201,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 				if (payloadBytes > budget) throw oversizedEntry(entry, payloadBytes);
 			}
 			return new Error(
-				`deep-dream corpus has ${entryCount(corpus)} entries; even with every entry distilled the analysis view is ${current.byteLength} bytes, over the deepDream.maxCorpusBytes limit of ${budget}; raise the limit or reduce the number of entries`,
+				`deep-dream corpus has ${entryCount(corpus)} entries; even with every entry distilled the analysis view is ${current.byteLength} bytes, ${current.byteLength - budget} bytes over the deepDream.maxCorpusBytes limit of ${budget}; multi-level merging is not provided; raise the limit or reduce the number of entries`,
 			);
 		};
 
@@ -233,17 +237,8 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 				entries: parsed.size,
 				distilledTotal: statements.size,
 			});
+			throwIfAborted(ctx.signal);
 			return parsed;
-		};
-
-		/** 把给定 entry 全部压缩（装不下就拆成多次调用），用于「这些 entry 必须有表述」的回退路径。 */
-		const distillAll = async (entries: readonly DeepDreamSourceEntry[]): Promise<void> => {
-			let remaining = [...entries];
-			while (remaining.length > 0) {
-				const parsed = await distillOnce(remaining);
-				const done = new Set(parsed.keys());
-				remaining = remaining.filter((entry) => !done.has(entry.id));
-			}
 		};
 
 		let candidates: DeepDreamCandidate[] = [];
@@ -266,6 +261,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 				pending = pending.filter((entry) => !done.has(entry.id));
 				view = buildDeepDreamView(corpus, statements);
 			}
+			throwIfAborted(ctx.signal);
 
 			const synthesis = await runModel("synthesis", buildDeepDreamSynthesisPrompt(corpus, view), view.byteLength);
 			const draft = parseDeepDreamCandidates(synthesis).candidates;
@@ -282,6 +278,7 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 
 				// 换回全文溢出时，先压缩未被引用的 entry —— 被引用的必须尽量以全文接受核对。
 				while (reviewView.byteLength > budget) {
+					throwIfAborted(ctx.signal);
 					const uncited = allEntries(corpus).filter((entry) => !cited.has(entry.id) && !reviewStatements.has(entry.id));
 					const batch = planDeepDreamDistillBatch(uncited, reviewView.byteLength - budget, budget);
 					if (batch.length === 0) break;
@@ -292,13 +289,17 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 				}
 
 				if (reviewView.byteLength > budget) {
-					// 仍装不下：按语料顺序把被引用 entry 逐条放回表述，装下就停；还没有表述的先补做压缩，
-					// 它们同样计入被压缩的 entry 数。留在审核视图里的被引用 ID 就是「只看到表述」的那批。
+					// 仍装不下：按语料顺序逐条回退，装下就停。只有轮到一条没有表述的被引用 entry 时才补压，
+					// 不为最终仍能以全文接受审核的 entry 白付一次模型调用，也不虚增压缩清单。
 					const citedEntries = allEntries(corpus).filter((entry) => cited.has(entry.id));
-					await distillAll(citedEntries.filter((entry) => !statements.has(entry.id)));
 					for (const entry of citedEntries) {
 						if (reviewView.byteLength <= budget) break;
-						const statement = statements.get(entry.id);
+						throwIfAborted(ctx.signal);
+						let statement = statements.get(entry.id);
+						if (statement === undefined) {
+							const parsed = await distillOnce([entry]);
+							statement = parsed.get(entry.id);
+						}
 						if (statement === undefined) continue;
 						reviewStatements.set(entry.id, statement);
 						summaryOnlyIds.push(entry.id);

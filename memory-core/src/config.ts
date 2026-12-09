@@ -69,8 +69,8 @@ export interface DeepDreamConfig {
 	/**
 	 * 每一次模型调用所嵌入语料视图的字节预算（UTF-8），同时是全量与压缩模式的分界。
 	 *
-	 * 按约 3.3 字节/token 估算，默认值约合 62 万 token，面向 1M 上下文的模型；上下文更小的模型
-	 * 需要调低。它不声称精确对齐某个 tokenizer 的 token 数：prompt 与输出所需的余量仍由用户预留。
+	 * 实测约 3.4 字节/token，默认值约合 62 万 token；规划更小上下文时按约 3.3 字节/token 保守估算。
+	 * 它不声称精确对齐某个 tokenizer 的 token 数：prompt 与输出所需的余量仍由用户预留。
 	 */
 	maxCorpusBytes: number;
 	/** 落盘子会话（回退 `defaults`）。只在带会话落盘能力的宿主上生效，其余宿主忽略此字段。 */
