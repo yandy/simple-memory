@@ -187,7 +187,7 @@ export const DEFAULT_CONFIG: MemoryConfig = {
 	memIndexInjectMaxBytes: 16384,
 	lock: { timeoutMs: 5000, snapshotKeep: 5 },
 	dream: { thinkLevel: "high" },
-	// 手动任务：模型同样没有默认值（回退 defaults.model），预算按完整序列化语料的 UTF-8 字节计。
+	// 手动任务：模型同样没有默认值（回退 defaults.model）；预算按每次模型调用嵌入的语料视图的 UTF-8 字节计。
 	deepDream: { thinkLevel: "high", maxCorpusBytes: 2097152 },
 	sessionSearch: { maxSessions: 10, maxMatches: 5 },
 	autoSurfacing: {
