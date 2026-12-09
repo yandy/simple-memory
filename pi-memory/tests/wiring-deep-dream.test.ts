@@ -269,7 +269,7 @@ describe("index wiring — deep-dream", () => {
 		const call = runDeepDreamMock.mock.calls[0][0];
 		expect(call.cfg.memoryDir).toBe(s.memoryDirRoot);
 		expect(call.cfg.deepDream.thinkLevel).toBe("high");
-		expect(call.cfg.deepDream.maxCorpusBytes).toBe(240000);
+		expect(call.cfg.deepDream.maxCorpusBytes).toBe(2097152);
 		expect(typeof call.ports.headless.run).toBe("function");
 		expect(call.signal).toBeInstanceOf(AbortSignal);
 		expect(call.signal.aborted).toBe(false);

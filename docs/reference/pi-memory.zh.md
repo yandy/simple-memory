@@ -19,7 +19,7 @@
   "deepDream": {
     "model": "provider/model-id",
     "thinkLevel": "high",
-    "maxCorpusBytes": 240000,
+    "maxCorpusBytes": 2097152,
     "sessionPersistence": { "enabled": false }
   },
   "sessionSearch": { "maxSessions": 10, "maxMatches": 5 },
@@ -71,7 +71,7 @@
 | `dream.sessionPersistence.*` | 继承 `defaults` | 把 dream 会话落盘（调试/审计用） |
 | `deepDream.model` | — | `/deep-dream` 两轮分析用的模型（`"provider/id"`）。回退 `defaults.model`；**只在命令边界按需校验**，缺失不影响会话启动 |
 | `deepDream.thinkLevel` | `"high"` | 两轮分析的思考强度 |
-| `deepDream.maxCorpusBytes` | `240000` | 完整语料序列化后的 UTF-8 字节预算；超出即拒绝运行，不截断（语义见 [memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)） |
+| `deepDream.maxCorpusBytes` | `2097152` | 每一次模型调用嵌入的语料视图的 UTF-8 字节预算，同时是全量/压缩模式的分界；按上下文窗口的建议值：128K 约 `240000`，200K 约 `400000`，1M 用默认值（按约 3.3 字节/token 估算） |
 | `deepDream.sessionPersistence.*` | 继承 `defaults` | 把 `/deep-dream` 的两轮分析会话落盘到 `<memoryDir>/deep-dream/sessions/`（调试/审计用） |
 | `sessionSearch.maxSessions` | `10` | `search scope=sessions` 扫描的最大会话数 |
 | `sessionSearch.maxMatches` | `5` | 历史检索返回的最大命中数 |

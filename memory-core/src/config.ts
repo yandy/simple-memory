@@ -67,8 +67,10 @@ export interface DeepDreamConfig {
 	model?: string;
 	thinkLevel: EffortLevel;
 	/**
-	 * 发送给模型的完整序列化语料字节预算（UTF-8）。超限时在调用模型**之前**失败，**不**截断。
-	 * 它不声称精确对齐某个 tokenizer 的 token 数：用户要按所用模型上下文留出 prompt 与输出余量。
+	 * 每一次模型调用所嵌入语料视图的字节预算（UTF-8），同时是全量与压缩模式的分界。
+	 *
+	 * 按约 3.3 字节/token 估算，默认值约合 62 万 token，面向 1M 上下文的模型；上下文更小的模型
+	 * 需要调低。它不声称精确对齐某个 tokenizer 的 token 数：prompt 与输出所需的余量仍由用户预留。
 	 */
 	maxCorpusBytes: number;
 	/** 落盘子会话（回退 `defaults`）。只在带会话落盘能力的宿主上生效，其余宿主忽略此字段。 */
@@ -186,7 +188,7 @@ export const DEFAULT_CONFIG: MemoryConfig = {
 	lock: { timeoutMs: 5000, snapshotKeep: 5 },
 	dream: { thinkLevel: "high" },
 	// 手动任务：模型同样没有默认值（回退 defaults.model），预算按完整序列化语料的 UTF-8 字节计。
-	deepDream: { thinkLevel: "high", maxCorpusBytes: 240000 },
+	deepDream: { thinkLevel: "high", maxCorpusBytes: 2097152 },
 	sessionSearch: { maxSessions: 10, maxMatches: 5 },
 	autoSurfacing: {
 		enabled: true,

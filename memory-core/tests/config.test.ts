@@ -54,7 +54,7 @@ describe("DEFAULT_CONFIG", () => {
 	// deep-dream 是**手动任务**：有自己的子树默认值，但模型没有默认值（回退 `defaults.model`），
 	// 也**没有** `enabled` —— 「开」这件事就是用户显式触发那一次运行本身。
 	it("deepDream 默认只有 thinkLevel 与 maxCorpusBytes", () => {
-		expect(DEFAULT_CONFIG.deepDream).toEqual({ thinkLevel: "high", maxCorpusBytes: 240000 });
+		expect(DEFAULT_CONFIG.deepDream).toEqual({ thinkLevel: "high", maxCorpusBytes: 2097152 });
 		expect(DEFAULT_CONFIG.deepDream.model).toBeUndefined();
 		expect("enabled" in DEFAULT_CONFIG.deepDream).toBe(false);
 	});
@@ -544,7 +544,7 @@ describe("公开出口", () => {
 		const dd: DeepDreamConfigFromIndex = DEFAULT_CONFIG.deepDream;
 		// 编译期：单轮注册表只收这三个 id；`deepDream` 属于 `ModelTask` 但不在 `OrchestratedModelTask` 里。
 		const orchestrated: OrchestratedModelTask[] = ["dream", "extractMemories", "autoSurfacing"];
-		expect(dd.maxCorpusBytes).toBe(240000);
+		expect(dd.maxCorpusBytes).toBe(2097152);
 		expect(orchestrated).toHaveLength(3);
 	});
 

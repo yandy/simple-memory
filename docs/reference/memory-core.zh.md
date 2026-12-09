@@ -113,7 +113,7 @@ frontmatter 与正文用同一个解析器。
 
 ### 语料预算
 
-`deepDream.maxCorpusBytes`（默认 `240000`）数的是**最终送入模型的完整序列化语料的 UTF-8 字节数**，
+`deepDream.maxCorpusBytes`（默认 `2097152`）数的是**最终送入模型的完整序列化语料的 UTF-8 字节数**，
 不是某个 tokenizer 的 token 数 —— 用户要按所用模型的上下文给 prompt 与输出留余量。超预算时**拒绝
 运行**，错误里给出实际字节数、预算与配置键；既不截断 entry，也不丢弃「看起来不重要」的项目。
 
@@ -200,7 +200,7 @@ headless 调用、证据校验、源指纹复核与报告发布，但不挂在�
   `requiredModels(cfg, ["deepDream"])` 才把它列入，由适配层在命令边界校验。
 - `model` 回退 `defaults.model`；两者都没有、或值不可解析时，只在显式运行 deep-dream 时报一条可操作的
   错误。
-- `maxCorpusBytes` 默认 `240000`，`thinkLevel` 默认 `high`。
+- `maxCorpusBytes` 默认 `2097152`，`thinkLevel` 默认 `high`。
 - `sessionPersistence` 继承 `defaults.sessionPersistence`，`sessionDir` 默认补成
   `<memoryDir>/deep-dream/sessions`，绝不写进任一源项目目录；是否真能落盘取决于宿主的 headless 端口
   （零工具请求没有会话可落盘的宿主会忽略它）。
