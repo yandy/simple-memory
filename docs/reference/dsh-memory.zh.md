@@ -295,6 +295,10 @@ model info 不带 `reasoning` 块，宿主会以 `UNSUPPORTED_REASONING_EFFORT` 
 - `deepDream.maxCorpusBytes` 默认 `2097152`：每一次模型调用嵌入的语料视图的 UTF-8 字节预算，同时是全量/
   压缩模式的分界。按上下文窗口的建议值：128K 约 `240000`，200K 约 `400000`，1M 用默认值（按约 3.3
   字节/token 估算）。
+- 语料超出预算时，宿主日志先得到一条 warning `simple-memory: deep-dream: the corpus is <bytes> bytes, over
+  the <budget>-byte budget; running in distilled mode`，命令自动改用压缩模式（最大的若干条 entry 只以模型
+  写的表述参与分析）；完成日志在覆盖范围之后点明压缩了多少条大 entry
+  （`; distilled mode: <N> large entries summarised during analysis`）。
 - 完成日志 `simple-memory: deep-dream finished: <N> candidates from <P> projects, <E> entries. Report:
   <path>`（零候选写 `no candidates cleared the cross-project evidence bar…`）。少于两个非空项目时没有
   运行模型，日志明确写 `did not run`、实际项目/entry 数与至少需要两个项目，不声称做过证据分析；失败日志

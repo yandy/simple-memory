@@ -1,6 +1,6 @@
 import { unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { DeepDreamResult, HeadlessAgentPort, MemoryConfig } from "@yandy0725/memory-core";
+import type { DeepDreamProgress, DeepDreamResult, HeadlessAgentPort, MemoryConfig } from "@yandy0725/memory-core";
 import {
 	indexCapacity,
 	indexInjectionCapacity,
@@ -552,14 +552,20 @@ export function createDreamCommand(deps: DreamCommandDeps): CommandDefinitionLik
 function deepDreamSummary(result: DeepDreamResult): string {
 	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
 	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
+	// 压缩模式的覆盖范围不变（同一个模型、同一批 entry）：多出来的只是「最大的几条以表述参与」。
+	const distilled =
+		result.mode === "distilled"
+			? `; distilled mode: ${result.distilledEntryCount} large entries summarised during analysis`
+			: "";
+	const scope = `${projects}, ${entries}${distilled}`;
 	if (result.projectCount < 2) {
-		return `did not run; found ${projects}, ${entries}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${result.reportPath}`;
+		return `did not run; found ${scope}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${result.reportPath}`;
 	}
 	if (result.candidateCount === 0) {
-		return `no candidates cleared the cross-project evidence bar; analyzed ${projects}, ${entries}. Report: ${result.reportPath}`;
+		return `no candidates cleared the cross-project evidence bar; analyzed ${scope}. Report: ${result.reportPath}`;
 	}
 	const noun = result.candidateCount === 1 ? "candidate" : "candidates";
-	return `${result.candidateCount} ${noun} from ${projects}, ${entries}. Report: ${result.reportPath}`;
+	return `${result.candidateCount} ${noun} from ${scope}. Report: ${result.reportPath}`;
 }
 
 /**
@@ -613,12 +619,23 @@ export function createDeepDreamCommand(deps: DreamCommandDeps): CommandDefinitio
 				};
 			}
 
+			// 语料超预算时 core 自动改用压缩模式：它先判定一次模式，之后每压缩一批再报一次。
+			// 适配层只把模式判定写进宿主日志（dsh 没有状态行），压缩进度不占日志。
+			const onProgress = (event: DeepDreamProgress): void => {
+				if (event.type !== "mode" || event.mode !== "distilled") return;
+				deps.warn(
+					"simple-memory: deep-dream: the corpus is %s bytes, over the %s-byte budget; running in distilled mode",
+					event.corpusBytes,
+					event.maxCorpusBytes,
+				);
+			};
 			// 两轮各 600s：命令立刻返回，结果与失败都写宿主日志。`inv.signal` 一直传下去，
 			// 宿主的取消因此能中止在途请求（core 在每一轮请求与发布前都检查它）。
 			const run = runDeepDream({
 				cfg: rt.config,
 				ports: { headless: deps.headlessFor(rt) },
 				signal: inv.signal,
+				onProgress,
 			});
 			void run.then(
 				(result) => deps.info("simple-memory: deep-dream finished: %s", deepDreamSummary(result)),
