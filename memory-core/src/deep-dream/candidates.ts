@@ -204,21 +204,33 @@ function evidenceSupported(evidence: readonly string[], corpus: DeepDreamCorpus,
  * 程序证据闸门：不依赖模型判断的那一半。
  *
  * - `draftIds` 只由第一轮草案构成，审核轮新增的 ID 在这里被淘汰；
+ * - `summaryOnlyIds` 是审核轮只看到**模型写的摘要**、没有看到原文的那些 entry；候选的证据里
+ *   命中一条即淘汰，因为报告要能如实说「每一条被引用的 entry 都对着原文核过」；
  * - 证据真实性、项目去重与动态门槛见 `evidenceSupported`；
  * - 淘汰是逐条的，顺序不变，有效候选不会被坏邻居牵连。
+ *
+ * `summaryOnlyIds` 只可能在压缩模式下非空：全文模式下审核轮看到的是语料原文，这个集合始终为空，
+ * 因此规则不会触发，闸门结果与只有前两条规则时完全一致。
  *
  * 这里不重写候选文本：收紧措辞是审核轮的职责，闸门只决定留或不留。
  */
 export function gateDeepDreamCandidates(
 	candidates: readonly DeepDreamCandidate[],
 	corpus: DeepDreamCorpus,
-	options: { draftIds?: ReadonlySet<string> } = {},
+	options: { draftIds?: ReadonlySet<string>; summaryOnlyIds?: ReadonlySet<string> } = {},
 ): { candidates: DeepDreamCandidate[]; dropped: number } {
 	const required = minimumProjects(corpus);
+	const summaryOnlyIds = options.summaryOnlyIds;
 	const kept: DeepDreamCandidate[] = [];
 	let dropped = 0;
 	for (const candidate of candidates) {
 		if (options.draftIds !== undefined && !options.draftIds.has(candidate.id)) {
+			dropped += 1;
+			continue;
+		}
+		const citesSummaryOnly =
+			summaryOnlyIds !== undefined && summaryOnlyIds.size > 0 && candidate.evidence.some((id) => summaryOnlyIds.has(id));
+		if (citesSummaryOnly) {
 			dropped += 1;
 			continue;
 		}
