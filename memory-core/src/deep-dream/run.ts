@@ -23,6 +23,7 @@ import {
 	renderDeepDreamReport,
 	writeDeepDreamReportAtomic,
 } from "./report.js";
+import { buildDeepDreamView } from "./view.js";
 
 /** 一次 deep-dream 调用的全部宿主输入；模型端口与取消信号都由调用方拥有。 */
 export interface DeepDreamContext {
@@ -124,14 +125,20 @@ export async function runDeepDream(ctx: DeepDreamContext): Promise<DeepDreamResu
 		let candidates: DeepDreamCandidate[] = [];
 		let stats: DeepDreamReportStats = zeroStats();
 		if (corpus.projects.length >= 2) {
-			const synthesis = await runModel("synthesis", buildDeepDreamSynthesisPrompt(corpus));
+			const synthesis = await runModel(
+				"synthesis",
+				buildDeepDreamSynthesisPrompt(corpus, buildDeepDreamView(corpus, new Map())),
+			);
 			const draft = parseDeepDreamCandidates(synthesis).candidates;
 			const draftIds = new Set(draft.map((candidate) => candidate.id));
 
 			let reviewed: DeepDreamCandidate[] = [];
 			if (draft.length > 0) {
 				// 审核只看到结构有效的草案；空草案则没有第二轮，也绝不能把首轮草稿直接发布。
-				const review = await runModel("review", buildDeepDreamReviewPrompt(corpus, draft));
+				const review = await runModel(
+					"review",
+					buildDeepDreamReviewPrompt(corpus, buildDeepDreamView(corpus, new Map()), draft),
+				);
 				reviewed = parseDeepDreamCandidates(review).candidates;
 			}
 
