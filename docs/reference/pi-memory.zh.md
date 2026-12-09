@@ -424,7 +424,11 @@ Sync: ready
    contents are sent to that model; source memories remain read-only`。拒绝、确认框抛错、或确认期间
    会话已被换掉，都不启动。
 4. 后台跑两轮（每轮 600s 量级）并显示状态行 `Analyzing project memories...`。运行期间换会话、`/new`、
-   切换、`fork`、`reload` 以及 `session_shutdown` 都会取消它。
+   切换、`fork`、`reload` 以及 `session_shutdown` 都会取消它。语料超过 `deepDream.maxCorpusBytes` 预算时
+   先发一条 warning（`Deep dream: the corpus is <bytes> bytes, over the <budget>-byte budget; running in
+   distilled mode — the largest entries will be summarised for analysis`），随后自动改用压缩模式，状态行换成
+   `Distilling entries (batch <n>, <m> so far)...`，成功通知在覆盖范围之后点明压缩了多少条大 entry
+   （`; distilled mode: <N> large entries summarised during analysis`）。
 5. 结束通知给候选数、实际分析的项目与 entry 数以及报告路径：`Deep dream: <N> candidates from <P>
    projects, <E> entries. Report: <path>`；零候选是**正常结果**：`Deep dream: no candidates cleared the
    cross-project evidence bar; analyzed <P> projects, <E> entries. Report: <path>`。少于两个非空项目时
