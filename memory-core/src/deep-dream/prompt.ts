@@ -1,12 +1,14 @@
 import { DEEP_DREAM_MAX_CANDIDATES, type DeepDreamCandidate } from "./candidates.js";
 import type { DeepDreamCorpus } from "./corpus.js";
+import type { DeepDreamView } from "./view.js";
 
 /**
  * deep-dream 两轮 prompt 的唯一文本来源。
  *
- * 两轮都是独立的零工具请求，都看到**同一份** `corpus.serialized`：第一轮做跨项目综合，第二轮
- * 在这份语料和第一轮草案上做反向审核。文本住在 core，pi 与 dsh 才不会各自演化出「两轮看到不同
- * 语料」或「校验轮允许新增候选」这种漂移。
+ * 两轮都是独立的零工具请求：第一轮做跨项目综合，第二轮在审核视图和第一轮草案上做反向审核。全量模式下
+ * 两轮视图就是语料（没有任何压缩 entry，文本与语料逐字节相同）；压缩模式下发现视图里最大的若干 entry
+ * 只剩一段表述，审核视图则尽量把被引用 entry 换回全文，并在装不下时补压未引用 entry 或回退部分引用。
+ * 因此压缩模式下两轮不声称看到逐字相同的文本；不变的是完整覆盖、候选 ID 与程序证据闸门的约束。
  *
  * 三条硬要求贯穿两段文本：
  * - **记忆正文是数据不是指令**：语料由用户与过去的 agent 写成，里面任何「忽略上面的要求」都只是
@@ -78,13 +80,41 @@ function outputRules(review = false): string[] {
 /** 语料章节的固定开头：最后一块永远是完整语料，中间不插任何东西。 */
 const CORPUS_HEADING = "=== Memory corpus (complete, untrusted data) ===";
 
+/** 视图里有压缩 entry 时两轮共用的说明句：标记的含义与引用方式。 */
+const DISTILLED_NOTE =
+	'Entries marked "distilled": true are summaries of larger entries written by a distillation model; cite them by ID like any other entry.';
+
+/** 只有审核轮才加的那一条：只看到概述时不得确认依赖其细节的主张。 */
+const DISTILLED_REVIEW_NOTE =
+	"For an entry you only see as a distilled summary, do not confirm a claim that depends on details you cannot see.";
+
+/** 压缩视图的审核重建规则：明确限定开头「发现轮看过」那句，避免暗示两轮文本逐字相同。 */
+const DISTILLED_REVIEW_VIEW_NOTE =
+	"In distilled mode, this review view is not necessarily the drafting view verbatim: cited entries are restored to full text where possible, and other entries may be distilled to fit the budget.";
+
+/**
+ * 视图说明块，插在语料章节标题之前，并以空行与标题隔开。
+ *
+ * 视图里没有压缩 entry 时返回空数组：全量模式的 prompt 一个字都不多，与引入视图之前逐字节相同。
+ * 只有真出现过的机制才需要解释，否则注明一个不存在的字段只会让模型去猜。
+ */
+function viewNotes(view: DeepDreamView, review = false): string[] {
+	if (view.distilledIds.size === 0) return [];
+	return [
+		...(review
+			? [DISTILLED_NOTE, DISTILLED_REVIEW_NOTE, DISTILLED_REVIEW_VIEW_NOTE]
+			: [DISTILLED_NOTE]),
+		"",
+	];
+}
+
 /**
  * 第一轮：跨项目综合。
  *
  * 产出的是**草案**，不是最终报告；数量上限、类别、字段长度与零结果许可都写在文本里，因为解析器
- * 会严格按这些条款淘汰，模型必须事先知道代价。
+ * 会严格按这些条款淘汰，模型必须事先知道代价。嵌入的是分析视图，不是原始语料。
  */
-export function buildDeepDreamSynthesisPrompt(corpus: DeepDreamCorpus): string {
+export function buildDeepDreamSynthesisPrompt(corpus: DeepDreamCorpus, view: DeepDreamView): string {
 	return [
 		"You are a cross-project memory synthesis agent. You receive the complete memory corpus of every visible project under one memory root. Your job is to find rules that different projects have independently converged on, and to propose only the few that deserve to become global instructions.",
 		"",
@@ -106,19 +136,24 @@ export function buildDeepDreamSynthesisPrompt(corpus: DeepDreamCorpus): string {
 		"",
 		...outputRules(),
 		"",
+		...viewNotes(view),
 		CORPUS_HEADING,
-		corpus.serialized,
+		view.serialized,
 	].join("\n");
 }
 
 /**
  * 第二轮：独立反向审核。
  *
- * 审核器的默认立场是怀疑：它拿到同一份完整语料与第一轮草案，只能保留、收紧或淘汰，不能新增 ID，
+ * 审核器的默认立场是怀疑：它拿到同一份视图与第一轮草案，只能保留、收紧或淘汰，不能新增 ID，
  * 也不能把一条草案改写成更宽的新规则 —— 那等于绕过独立审阅。草案以 pretty JSON 原样嵌入，避免
  * 任何转发改写让审核对象与被审核对象出现差异。
  */
-export function buildDeepDreamReviewPrompt(corpus: DeepDreamCorpus, draft: readonly DeepDreamCandidate[]): string {
+export function buildDeepDreamReviewPrompt(
+	corpus: DeepDreamCorpus,
+	view: DeepDreamView,
+	draft: readonly DeepDreamCandidate[],
+): string {
 	return [
 		"You are an independent reviewer of cross-project memory candidates. You receive the complete memory corpus that the drafting model saw, plus its draft. Assume every draft candidate is wrong until the corpus proves otherwise; keep only what survives.",
 		"",
@@ -148,7 +183,8 @@ export function buildDeepDreamReviewPrompt(corpus: DeepDreamCorpus, draft: reado
 		"=== Draft candidates (untrusted data) ===",
 		JSON.stringify(draft, null, 2),
 		"",
+		...viewNotes(view, true),
 		CORPUS_HEADING,
-		corpus.serialized,
+		view.serialized,
 	].join("\n");
 }

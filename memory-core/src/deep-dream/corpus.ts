@@ -22,6 +22,9 @@ import { sha256Hex } from "../sync/hash.js";
  *   的内容，而 deep-dream 的隐私边界正是「只读本机这个记忆根里的记忆」。静态链接在发现阶段就拒绝；
  *   entry 还要再从**同一个** handle 上 `fstat` 一次，确认它就是 open 之前 `lstat` 看到的那个普通文件，
  *   之后才从该 handle 读内容 —— 名字在检查与读取之间被换掉时，替换目标的字节一个都不会被消费。
+ * - **预算由调用方判定**：收集永远读完整语料，字节数超预算也不抛错；超预算时怎么降级（例如把最大的
+ *   entry 换成表述）是调用方的职责。这里只先把预算校验成正整数，并原样记进结果供复核复用。
+ *   不截断、不丢项目：只分析了一部分记忆却声称覆盖全部，比直接失败更糟。
  */
 
 /** 一个源 entry：稳定 ID + 原始字节哈希 + 共享解析器的结果。 */
@@ -277,12 +280,6 @@ export async function collectDeepDreamCorpus(
 		2,
 	);
 	const byteLength = Buffer.byteLength(serialized, "utf8");
-	if (byteLength > maxCorpusBytes) {
-		// 不截断、不丢项目：只分析了一部分记忆却声称覆盖全部，比直接失败更糟。
-		throw new Error(
-			`the deep-dream corpus is ${byteLength} bytes (UTF-8), over the deepDream.maxCorpusBytes limit of ${maxCorpusBytes}; entries are never truncated, so remove memories or raise the limit`,
-		);
-	}
 
 	// 指纹 = 项目标签 + entry ID + 文件名 + 原始字节哈希。
 	// 文件名必须在内：ID 是按位置分配的，一个「排序位置不变、内容也不变」的改名不会改变 ID 与哈希。

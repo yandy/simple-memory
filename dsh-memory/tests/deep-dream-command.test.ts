@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG, MemoryStore, mergeConfig, withFsRetry } from "@yandy0725/memory-core";
-import type { HeadlessAgentPort, HeadlessOutcome, HeadlessRunRequest, MemoryConfig } from "@yandy0725/memory-core";
+import type {
+	DeepDreamContext,
+	DeepDreamResult,
+	HeadlessAgentPort,
+	HeadlessOutcome,
+	HeadlessRunRequest,
+	MemoryConfig,
+} from "@yandy0725/memory-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeepDreamCommand } from "../src/commands.js";
 import type { SessionMemoryRuntime } from "../src/store-registry.js";
@@ -19,10 +26,24 @@ import type { SessionMemoryRuntime } from "../src/store-registry.js";
 /** 显式的长等待：`vi.waitFor` 默认只有 1s，Windows CI 上的首次 fs 冷启动会撞它。 */
 const WAIT = { timeout: 15_000 };
 
+const { runDeepDreamMock } = vi.hoisted(() => ({ runDeepDreamMock: vi.fn() }));
+
+/**
+ * 只替换 `runDeepDream`，其余导出保持真实现：语料发现、证据闸门与报告发布仍由 core 在真盘上跑。
+ * 默认实现委托给真函数，只有用 `mockImplementationOnce` 的用例（进度事件、压缩模式结果）才换成桩。
+ */
+vi.mock("@yandy0725/memory-core", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@yandy0725/memory-core")>();
+	runDeepDreamMock.mockImplementation(actual.runDeepDream);
+	return { ...actual, runDeepDream: runDeepDreamMock };
+});
+
 let dir: string;
 let memoryDir: string;
 
 beforeEach(async () => {
+	// 只清调用记录：委托给真实现的默认实现要留着，单个用例的桩走 `mockImplementationOnce`。
+	runDeepDreamMock.mockClear();
 	dir = await mkdtemp(join(tmpdir(), "am-deep-dream-cmd-"));
 	memoryDir = join(dir, "mem");
 });
@@ -59,6 +80,22 @@ async function seedProjects(count: number): Promise<void> {
 
 function reportPath(): string {
 	return join(memoryDir, "deep-dream", "CANDIDATES.md");
+}
+
+/** 压缩模式的桩结果：字段刚好够摘要用，报告路径取真路径以便逐字断言完成行。 */
+function distilledResult(over: Partial<DeepDreamResult> = {}): DeepDreamResult {
+	return {
+		reportPath: reportPath(),
+		projectCount: 3,
+		entryCount: 12,
+		candidateCount: 1,
+		stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+		mode: "distilled",
+		corpusBytes: 3_456_789,
+		distilledEntryCount: 4,
+		summaryOnlyCitedIds: [],
+		...over,
+	};
 }
 
 function sessionsPath(): string {
@@ -106,11 +143,25 @@ function makeRuntime(cfg: MemoryConfig, over: Partial<SessionMemoryRuntime> = {}
 	};
 }
 
+/**
+ * 宿主的 logger 是 printf 风格：`%s` 逐个取参数，没用上的参数原样接在后面。
+ * 收到的东西要和用户看到的同一形，否则完成行只能断到半句话。
+ */
+function formatLog(message: string, params: unknown[]): string {
+	let index = 0;
+	const rendered = message.replace(/%[sd]/g, () => (index < params.length ? String(params[index++]) : "%s"));
+	return [rendered, ...params.slice(index).map(String)].join(" ");
+}
+
 function makeDeps(rt: SessionMemoryRuntime | undefined) {
 	const requests: HeadlessRunRequest[] = [];
+	/** 逐字保留参数：格式串与每个数字都要能单独断言，而不是只断言拼好的整行。 */
+	const warnCalls: unknown[][] = [];
 	const warnings: string[] = [];
 	const infos: string[] = [];
 	const replies: HeadlessOutcome[] = [];
+	/** 模拟宿主的日志 sink 抽风：`true` 时 `warn` 抛错，且不给调用方任何痕迹。 */
+	let warnThrows = false;
 	let hold: Promise<void> | undefined;
 	const headless: HeadlessAgentPort = {
 		async run(req) {
@@ -126,6 +177,7 @@ function makeDeps(rt: SessionMemoryRuntime | undefined) {
 	};
 	return {
 		requests,
+		warnCalls,
 		warnings,
 		infos,
 		replies,
@@ -133,11 +185,19 @@ function makeDeps(rt: SessionMemoryRuntime | undefined) {
 		setHold(gate: Promise<void>) {
 			hold = gate;
 		},
+		/** 让 `warn` 像真实宿主 sink 那样抛错（在记录之前就抛出）。 */
+		setWarnThrows(on: boolean) {
+			warnThrows = on;
+		},
 		deps: {
 			registry: { get: (sessionId: string) => (rt !== undefined && rt.sessionId === sessionId ? rt : undefined) },
 			headlessFor: () => headless,
-			warn: (message: string, ...params: unknown[]) => warnings.push([message, ...params].join(" ")),
-			info: (message: string, ...params: unknown[]) => infos.push([message, ...params].join(" ")),
+			warn: (message: string, ...params: unknown[]) => {
+				if (warnThrows) throw new Error("sink down");
+				warnCalls.push([message, ...params]);
+				warnings.push(formatLog(message, params));
+			},
+			info: (message: string, ...params: unknown[]) => infos.push(formatLog(message, params)),
 		},
 	};
 }
@@ -253,6 +313,99 @@ describe("/deep-dream — 发起之后", () => {
 		const report = await readFile(reportPath(), "utf8");
 		expect(report).toContain("Reuse the release checklist");
 		expect(report).toContain("Reviewed rule kept verbatim.");
+	});
+
+	// 语料超预算时 core 自动改用压缩模式：适配层要把代价先写进宿主日志，两个数字逐字来自 mode 事件。
+	it("warns with the corpus overshoot when core switches to distilled mode", async () => {
+		await seedProjects(3);
+		const rig = makeDeps(makeRuntime(makeConfig()));
+		runDeepDreamMock.mockImplementationOnce(async (ctx: DeepDreamContext) => {
+			ctx.onProgress?.({ type: "mode", mode: "distilled", corpusBytes: 3_456_789, maxCorpusBytes: 2_097_152 });
+			return distilledResult();
+		});
+
+		const result = await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
+
+		expect(result.kind).toBe("success");
+		// 压缩模式不改变回执：正文照旧全部交给同一个模型，隐私披露因此一字不改。
+		expect(result.text).toContain("full entry contents");
+		expect(result.text).toContain("read-only");
+		expect(result.text).not.toContain("distilled");
+
+		// 模式判定在 core 的同步段里发出：桩在 handler 返回前就已经调过 `onProgress`，不需要等待。
+		expect(rig.warnCalls).toContainEqual([
+			"simple-memory: deep-dream: the corpus is %s bytes, over the %s-byte budget; running in distilled mode",
+			3_456_789,
+			2_097_152,
+		]);
+		// 只报一次：模式判定只有一次，重复告警会把宿主的日志冲成噪声。
+		expect(rig.warnCalls).toHaveLength(1);
+	});
+
+	// 宿主 logger 的 sink 也可能抛（dsh 把它直接交给 host exporter）：丢一条通知不能变成丢一轮分析。
+	it("keeps the run alive when the log sink throws on the distilled warning", async () => {
+		await seedProjects(3);
+		const rig = makeDeps(makeRuntime(makeConfig()));
+		rig.setWarnThrows(true);
+		runDeepDreamMock.mockImplementationOnce(async (ctx: DeepDreamContext) => {
+			ctx.onProgress?.({ type: "mode", mode: "distilled", corpusBytes: 3_456_789, maxCorpusBytes: 2_097_152 });
+			return distilledResult();
+		});
+		const rejections: unknown[] = [];
+		const onRejection = (reason: unknown): void => {
+			rejections.push(reason);
+		};
+		process.on("unhandledRejection", onRejection);
+
+		try {
+			await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
+
+			// `onProgress` 在 core 的同步段里被调用：只要它不抛，run 就照常 resolve 并写出完成行。
+			await vi.waitFor(() => expect(rig.infos.join("\n")).toContain("Report:"), WAIT);
+			expect(rig.infos).toEqual([
+				`simple-memory: deep-dream finished: 1 candidate from 3 projects, 12 entries; distilled mode: 4 large entries summarised during analysis. Report: ${reportPath()}`,
+			]);
+			expect(rejections).toEqual([]);
+		} finally {
+			process.off("unhandledRejection", onRejection);
+		}
+	});
+
+	// 完成行要在覆盖范围之后点明有多少条大 entry 只以表述参与分析。
+	it.each([
+		{ count: 4, noun: "entries" },
+		{ count: 1, noun: "entry" },
+	])("names $count distilled large $noun in the completion line", async ({ count, noun }) => {
+		await seedProjects(3);
+		const rig = makeDeps(makeRuntime(makeConfig()));
+		runDeepDreamMock.mockImplementationOnce(async () => distilledResult({ distilledEntryCount: count }));
+
+		await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
+
+		await vi.waitFor(() => expect(rig.infos.join("\n")).toContain("Report:"), WAIT);
+		expect(rig.infos).toEqual([
+			`simple-memory: deep-dream finished: 1 candidate from 3 projects, 12 entries; distilled mode: ${count} large ${noun} summarised during analysis. Report: ${reportPath()}`,
+		]);
+	});
+
+	// 全量模式同样会收到一次 mode 事件：那只是「不需要压缩」的判定，不能变成警告，摘要也不许出现压缩痕迹。
+	it("emits no warning when the mode event says full", async () => {
+		await seedProjects(3);
+		const rig = makeDeps(makeRuntime(makeConfig()));
+		runDeepDreamMock.mockImplementationOnce(async (ctx: DeepDreamContext) => {
+			ctx.onProgress?.({ type: "mode", mode: "full", corpusBytes: 4_096, maxCorpusBytes: 2_097_152 });
+			return distilledResult({ mode: "full", corpusBytes: 4_096, distilledEntryCount: 0 });
+		});
+
+		await createDeepDreamCommand(rig.deps).handler(makeInv(new AbortController().signal));
+
+		await vi.waitFor(() => expect(rig.infos.join("\n")).toContain("Report:"), WAIT);
+		expect(rig.warnCalls).toEqual([]);
+		const logged = rig.infos.join("\n");
+		expect(logged).toContain(
+			`simple-memory: deep-dream finished: 1 candidate from 3 projects, 12 entries. Report: ${reportPath()}`,
+		);
+		expect(logged).not.toContain("distilled mode");
 	});
 
 	it.each([

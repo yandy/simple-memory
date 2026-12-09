@@ -104,6 +104,18 @@ function stats(overrides: Partial<DeepDreamReportStats> = {}): DeepDreamReportSt
 	return { drafted: 0, reviewKept: 0, rejectedByReview: 0, rejectedByGate: 0, ...overrides };
 }
 
+/** 全量模式：语料没超预算，报告头部与压缩无关。 */
+const FULL = { kind: "full" } as const;
+
+/** 压缩模式：测得的语料 3,456,789 字节，预算取默认的 2097152。 */
+const DISTILLED = {
+	kind: "distilled",
+	corpusBytes: 3_456_789,
+	maxCorpusBytes: 2_097_152,
+	distilledIds: ["P002-E001"],
+	summaryOnlyIds: [],
+} as const;
+
 describe("deepDreamPaths", () => {
 	it("keeps the report and debug sessions under <root>/deep-dream", () => {
 		const paths = deepDreamPaths(fixture.root);
@@ -123,6 +135,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [candidate()],
 			stats: stats({ drafted: 5, reviewKept: 2, rejectedByReview: 2, rejectedByGate: 1 }),
+			mode: FULL,
 		});
 
 		expect(report).toContain("# Deep Dream Candidates");
@@ -155,6 +168,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [first, second],
 			stats: stats({ drafted: 2, reviewKept: 2 }),
+			mode: FULL,
 		});
 
 		// 复制块只含规则本身：没有项目路径、没有证据列表，可直接粘进全局规则。
@@ -183,6 +197,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [candidate()],
 			stats: stats({ drafted: 1, reviewKept: 1 }),
+			mode: FULL,
 		};
 		expect(renderDeepDreamReport(input)).toBe(renderDeepDreamReport(input));
 	});
@@ -194,6 +209,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [],
 			stats: stats({ drafted: 4, reviewKept: 0, rejectedByReview: 3, rejectedByGate: 1 }),
+			mode: FULL,
 		});
 
 		expect(report).toContain("No candidate reached the cross-project evidence threshold");
@@ -209,6 +225,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [],
 			stats: stats(),
+			mode: FULL,
 		});
 
 		expect(report).toContain(`Generated: ${STAMP}`);
@@ -229,6 +246,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [candidate({ rule })],
 			stats: stats({ drafted: 1, reviewKept: 1 }),
+			mode: FULL,
 		});
 
 		// 规则自带的三连反引号不能当成围栏：它所在块的上下两行都必须是更长的围栏。
@@ -259,6 +277,7 @@ describe("renderDeepDreamReport", () => {
 			corpus,
 			candidates: [forged],
 			stats: stats({ drafted: 1, reviewKept: 1 }),
+			mode: FULL,
 		});
 
 		// 字段里的换行不能变出新标题、新来源行或新的顶层段落。
@@ -290,6 +309,125 @@ describe("renderDeepDreamReport", () => {
 				corpus,
 				candidates: [candidate({ evidence: ["P999-E001"] })],
 				stats: stats({ drafted: 1, reviewKept: 1 }),
+				mode: FULL,
+			}),
+		).toThrow(/P999-E001/);
+	});
+});
+
+describe("renderDeepDreamReport analysis mode", () => {
+	it("states the measured corpus size against the budget and the real split when the run was distilled", async () => {
+		const corpus = await buildCorpus(3, 1);
+		const report = renderDeepDreamReport({
+			generatedAt: STAMP,
+			corpus,
+			candidates: [candidate({ evidence: ["P001-E001", "P002-E001"] })],
+			stats: stats({ drafted: 1, reviewKept: 1 }),
+			mode: DISTILLED,
+		});
+
+		// 头部逐字：测得的语料字节带千分位，预算是用户配置的原值（不重新排版）。
+		expect(report).toContain(
+			"Analysed 3 non-empty projects and 3 memory entries. The full corpus (3,456,789 bytes) exceeded the 2097152-byte budget, so this run used distilled mode: every entry was read; the 1 largest entry was represented during analysis by model-written summaries and the other 2 were included in full. Nothing was sampled or skipped. Every cited entry was checked against its full text.",
+		);
+		// 「全部以全文形式参与分析」在压缩模式下不成立，那句话不能留着。
+		expect(report).not.toContain("complete coverage");
+		expect(report).not.toContain("included in full; nothing was sampled");
+
+		// 被压缩的 entry 按 ID 与文件名列出，供用户判断要不要拆分它们。
+		const lines = report.split("\n");
+		const heading = lines.indexOf("## Distilled entries");
+		expect(heading).toBeGreaterThan(lines.indexOf("## Candidates"));
+		expect(lines.slice(heading + 2)).toEqual(["- `P002-E001` — entry-0.md", ""]);
+	});
+
+	it("agrees in number with the distilled count and with the rest", async () => {
+		const corpus = await buildCorpus(3, 1);
+		const report = renderDeepDreamReport({
+			generatedAt: STAMP,
+			corpus,
+			candidates: [candidate()],
+			stats: stats({ drafted: 1, reviewKept: 1 }),
+			mode: { ...DISTILLED, distilledIds: ["P001-E001", "P003-E001"] },
+		});
+
+		expect(report).toContain(
+			"the 2 largest entries were represented during analysis by model-written summaries and the other 1 was included in full.",
+		);
+	});
+
+	it("lists the entries the review saw only as summaries right after the header", async () => {
+		const corpus = await buildCorpus(3, 1);
+		const render = (summaryOnlyIds: readonly string[]): string =>
+			renderDeepDreamReport({
+				generatedAt: STAMP,
+				corpus,
+				candidates: [candidate()],
+				stats: stats({ drafted: 1, reviewKept: 1 }),
+				mode: { ...DISTILLED, summaryOnlyIds },
+			});
+
+		const lines = render(["P002-E001", "P001-E001"]).split("\n");
+		const header = lines.findIndex((line) => line.startsWith("Analysed "));
+		expect(lines[header + 1]).toBe("");
+		expect(lines[header + 2]).toBe("The review saw these cited entries as summaries only: P002-E001, P001-E001.");
+		expect(lines[header + 3]).toBe("");
+		// 没有被只以表述呈现的被引用 entry 时，这一行整行不出现。
+		expect(render([])).not.toContain("summaries only");
+	});
+
+	it("lists the distilled entries in corpus order after the candidates section, even with no candidates", async () => {
+		const corpus = await buildCorpus(3, 1);
+		const report = renderDeepDreamReport({
+			generatedAt: STAMP,
+			corpus,
+			candidates: [],
+			stats: stats({ drafted: 2, reviewKept: 0, rejectedByReview: 2 }),
+			// 传进来的顺序与语料顺序相反：小节按语料顺序排，不受调用方数组顺序影响。
+			mode: { ...DISTILLED, distilledIds: ["P003-E001", "P001-E001"] },
+		});
+
+		const lines = report.split("\n");
+		const nothing = lines.indexOf(
+			"No candidate reached the cross-project evidence threshold; there is nothing to copy.",
+		);
+		const heading = lines.indexOf("## Distilled entries");
+		expect(nothing).toBeGreaterThan(0);
+		expect(heading).toBeGreaterThan(nothing);
+		expect(lines.slice(heading + 2)).toEqual(["- `P001-E001` — entry-0.md", "- `P003-E001` — entry-0.md", ""]);
+	});
+
+	it("never mentions distillation in full mode", async () => {
+		const corpus = await buildCorpus(3, 1);
+		for (const candidates of [[candidate()], []]) {
+			const report = renderDeepDreamReport({
+				generatedAt: STAMP,
+				corpus,
+				candidates,
+				stats: stats({ drafted: 1, reviewKept: 1 }),
+				mode: FULL,
+			});
+			expect(report.toLowerCase()).not.toContain("distilled");
+		}
+	});
+
+	it("leaves the insufficient-project report identical whatever the mode is", async () => {
+		const corpus = await buildCorpus(1, 1);
+		const input = { generatedAt: STAMP, corpus, candidates: [], stats: stats() };
+		expect(renderDeepDreamReport({ ...input, mode: DISTILLED })).toBe(
+			renderDeepDreamReport({ ...input, mode: FULL }),
+		);
+	});
+
+	it("refuses to list a distilled entry ID that is not in the corpus", async () => {
+		const corpus = await buildCorpus(2, 1);
+		expect(() =>
+			renderDeepDreamReport({
+				generatedAt: STAMP,
+				corpus,
+				candidates: [candidate()],
+				stats: stats({ drafted: 1, reviewKept: 1 }),
+				mode: { ...DISTILLED, distilledIds: ["P999-E001"] },
 			}),
 		).toThrow(/P999-E001/);
 	});

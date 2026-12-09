@@ -4,7 +4,7 @@
  * harness 必须排在本文件其他 import 之前：它注册了 `vi.mock`，顺序错了 mock 不生效。
  */
 import { join } from "node:path";
-import type { DeepDreamResult } from "@yandy0725/memory-core";
+import type { DeepDreamContext, DeepDreamResult } from "@yandy0725/memory-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	captureUnhandledRejections,
@@ -26,6 +26,10 @@ function deepDreamResult(over: Partial<DeepDreamResult> = {}): DeepDreamResult {
 		entryCount: 12,
 		candidateCount: 2,
 		stats: { drafted: 2, reviewKept: 2, rejectedByReview: 0, rejectedByGate: 0 },
+		mode: "full",
+		corpusBytes: 4096,
+		distilledEntryCount: 0,
+		summaryOnlyCitedIds: [],
 		...over,
 	};
 }
@@ -269,7 +273,7 @@ describe("index wiring — deep-dream", () => {
 		const call = runDeepDreamMock.mock.calls[0][0];
 		expect(call.cfg.memoryDir).toBe(s.memoryDirRoot);
 		expect(call.cfg.deepDream.thinkLevel).toBe("high");
-		expect(call.cfg.deepDream.maxCorpusBytes).toBe(240000);
+		expect(call.cfg.deepDream.maxCorpusBytes).toBe(2097152);
 		expect(typeof call.ports.headless.run).toBe("function");
 		expect(call.signal).toBeInstanceOf(AbortSignal);
 		expect(call.signal.aborted).toBe(false);
@@ -281,6 +285,8 @@ describe("index wiring — deep-dream", () => {
 		);
 		expect(setStatus).toHaveBeenCalledWith("deep-dream", "Analyzing project memories...");
 		expect(setStatus).toHaveBeenCalledWith("deep-dream", undefined);
+		// 全量模式没有任何警告：摘要保持逐字不变，也没有第二条通知。
+		expect(notify.mock.calls.some(([, level]) => level === "warning")).toBe(false);
 
 		// 收尾之后控制器已释放：再跑一次不是「重复调用」。
 		runDeepDreamMock.mockResolvedValueOnce(deepDreamResult({ reportPath }));
@@ -289,6 +295,138 @@ describe("index wiring — deep-dream", () => {
 			uiCtx({ hasUI: true, ui: { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
 		);
 		expect(runDeepDreamMock).toHaveBeenCalledTimes(2);
+	});
+
+	// 语料超预算时 core 自动改用压缩模式：适配层要先把代价说清楚（warning），成功通知也要点明压缩了多少条。
+	it.each([
+		{ count: 4, noun: "entries" },
+		{ count: 1, noun: "entry" },
+	])("warns about distilled mode and names $count distilled large $noun in the success summary", async ({ count, noun }) => {
+		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
+		runDeepDreamMock.mockImplementationOnce(async (call: { onProgress?: (event: unknown) => void }) => {
+			call.onProgress?.({ type: "mode", mode: "distilled", corpusBytes: 3_456_789, maxCorpusBytes: 2_097_152 });
+			return deepDreamResult({
+				reportPath,
+				mode: "distilled",
+				corpusBytes: 3_456_789,
+				distilledEntryCount: count,
+				summaryOnlyCitedIds: [],
+			});
+		});
+		const notify = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		await commands["deep-dream"].handler(
+			"",
+			uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
+		);
+
+		await waitFor(() => notify.mock.calls.length > 1, "deep-dream distilled-mode notify");
+		expect(notify).toHaveBeenNthCalledWith(
+			1,
+			"Deep dream: the corpus is 3456789 bytes, over the 2097152-byte budget; running in distilled mode — the largest entries will be summarised for analysis",
+			"warning",
+		);
+		expect(notify).toHaveBeenNthCalledWith(
+			2,
+			`Deep dream: 2 candidates from 3 projects, 12 entries; distilled mode: ${count} large ${noun} summarised during analysis. Report: ${reportPath}`,
+			"info",
+		);
+	});
+
+	// 全量模式也会收到一次 mode 事件：那只是「不需要压缩」的判定结果，不能变成警告，
+	// 摘要也必须保持全量文案（不出现 compressed/distilled 的痕迹）。
+	it("emits no warning when the mode event says full", async () => {
+		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
+		runDeepDreamMock.mockImplementationOnce(async (ctx: DeepDreamContext) => {
+			ctx.onProgress?.({ type: "mode", mode: "full", corpusBytes: 4096, maxCorpusBytes: 2_097_152 });
+			return deepDreamResult({
+				reportPath,
+				projectCount: 3,
+				entryCount: 12,
+				candidateCount: 2,
+				mode: "full",
+				corpusBytes: 4096,
+				distilledEntryCount: 0,
+				summaryOnlyCitedIds: [],
+			});
+		});
+		const notify = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		await commands["deep-dream"].handler(
+			"",
+			uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn().mockResolvedValue(true), setStatus: vi.fn() } }),
+		);
+
+		await waitFor(() => notify.mock.calls.some(([, level]) => level === "info"), "deep-dream full-mode notify");
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith(
+			`Deep dream: 2 candidates from 3 projects, 12 entries. Report: ${reportPath}`,
+			"info",
+		);
+		expect(notify.mock.calls[0][0]).not.toContain("distilled mode");
+		expect(notify.mock.calls.some(([, level]) => level === "warning")).toBe(false);
+	});
+
+	// 压缩阶段可能跑多批：状态行要给出批号与累计条数，而不是一直停在 “Analyzing”。
+	it("shows distillation progress on the status row", async () => {
+		runDeepDreamMock.mockImplementationOnce(async (call: { onProgress?: (event: unknown) => void }) => {
+			call.onProgress?.({ type: "distill", batch: 1, entries: 2, distilledTotal: 2 });
+			return deepDreamResult({ mode: "distilled", distilledEntryCount: 2 });
+		});
+		const setStatus = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		await commands["deep-dream"].handler(
+			"",
+			uiCtx({ hasUI: true, ui: { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true), setStatus } }),
+		);
+
+		expect(setStatus).toHaveBeenCalledWith("deep-dream", "Distilling entries (batch 1, 2 so far)...");
+		await waitFor(() => setStatus.mock.calls.some(([, text]) => text === undefined), "status clear");
+		expect(setStatus).toHaveBeenLastCalledWith("deep-dream", undefined);
+	});
+
+	// 警告只为告知：宿主已失效时 notify 会抛错，运行必须照常完成并清掉状态行，不能留下未处理 rejection。
+	it("a throwing warning notify does not break the run", async () => {
+		const reportPath = join(s.memoryDirRoot, "deep-dream", "CANDIDATES.md");
+		runDeepDreamMock.mockImplementationOnce(async (call: { onProgress?: (event: unknown) => void }) => {
+			call.onProgress?.({ type: "mode", mode: "distilled", corpusBytes: 3_456_789, maxCorpusBytes: 2_097_152 });
+			return deepDreamResult({ reportPath, mode: "distilled", corpusBytes: 3_456_789, distilledEntryCount: 4 });
+		});
+		const notify = vi.fn((_message: string, level?: string) => {
+			if (level === "warning") throw new Error("UI is no longer active");
+		});
+		const setStatus = vi.fn();
+		const { pi, commands, handlers } = createFakePi();
+		memoryFactory(pi as any);
+		await handlers["session_start"][0]({}, s.uiCtx());
+
+		const caught = await captureUnhandledRejections(async () => {
+			await commands["deep-dream"].handler(
+				"",
+				uiCtx({ hasUI: true, ui: { notify, confirm: vi.fn().mockResolvedValue(true), setStatus } }),
+			);
+			await waitFor(() => notify.mock.calls.length > 1, "deep-dream success notify after a throwing warning");
+		});
+
+		expect(caught).toEqual([]);
+		expect(notify.mock.calls[0][1]).toBe("warning");
+		expect(notify).toHaveBeenNthCalledWith(
+			2,
+			`Deep dream: 2 candidates from 3 projects, 12 entries; distilled mode: 4 large entries summarised during analysis. Report: ${reportPath}`,
+			"info",
+		);
+		expect(setStatus).toHaveBeenCalledWith("deep-dream", "Analyzing project memories...");
+		await waitFor(() => setStatus.mock.calls.some(([, text]) => text === undefined), "status clear");
+		expect(setStatus).toHaveBeenLastCalledWith("deep-dream", undefined);
 	});
 
 	// 零候选是**正常结果**（没有合格共性时正确输出就是零条），不能渲染成失败，也不能丢掉报告路径。

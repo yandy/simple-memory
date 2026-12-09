@@ -113,24 +113,43 @@ frontmatter 与正文用同一个解析器。
 
 ### 语料预算
 
-`deepDream.maxCorpusBytes`（默认 `240000`）数的是**最终送入模型的完整序列化语料的 UTF-8 字节数**，
-不是某个 tokenizer 的 token 数 —— 用户要按所用模型的上下文给 prompt 与输出留余量。超预算时**拒绝
-运行**，错误里给出实际字节数、预算与配置键；既不截断 entry，也不丢弃「看起来不重要」的项目。
+`deepDream.maxCorpusBytes`（默认 `2097152`）数的是**每一次模型调用所嵌入的语料视图的 UTF-8 字节数**，
+不是某个 tokenizer 的 token 数 —— 用户要按所用模型的上下文给 prompt 与输出留余量。按约 3.3 字节/token
+的保守比例换算：128K 上下文约 `240000`，200K 约 `400000`，1M 用默认值即可。预算是唯一的旋钮；entry
+永远不截断、不丢弃，项目也一个不少。
 
-少于两个非空项目时根本不调用模型：报告写明这一轮没有运行（项目不足），而不是声称分析过。
+- **全量模式**：完整语料不超过预算时，两轮嵌入的就是完整语料本身，每条 entry 都以全文参与分析。
+- **压缩模式**：超过预算时，最大的若干条 entry 先由独立的压缩调用写成一段表述（每段不超过 768 字节），
+  分析视图里这些 entry 的正文换成表述并标上 `"distilled": true`；ID、文件名、frontmatter、顺序与其余
+  entry 的全文都原样保留。压缩从最大的一条开始，逐批进行，直到视图装下预算；每批只嵌入批内 entry 的
+  全文，同样不超过预算。发现轮看到整份视图；审核轮先把每一条被草案引用的 entry 换回全文，若因此溢出
+  就先补压未被引用的 entry，仍装不下才按语料顺序让部分被引用 entry 只以表述出现 —— 报告会列出这些 ID，
+  引用它们的候选也会被证据闸门淘汰。程序证据闸门与发布前的源指纹复核在两种模式下完全一样。
+
+以下情形仍然失败并保留旧报告，它们不是「预算不够」，而是数据或正确性问题：单条 entry 自身的序列化
+字节数已超过预算（它无法成为任何一次调用的输入，错误点名该 entry 并建议缩短或删除它）；每一条可压缩的
+entry 都压缩过之后视图仍超预算（错误给出 entry 数、视图字节数、超出量与配置键，并说明不提供多级归并）；
+压缩输出不合约（JSON 不可解析、ID 缺失 / 多余 / 重复、表述为空或超过 768 字节），在进一步调用模型之前
+整轮失败。任一模型调用没有完成时，错误会带上这次调用实际嵌入的视图或压缩负载字节数与约略 token 数，
+并指向这个配置键。
+
+少于两个非空项目时根本不调用模型：报告写明这一轮没有运行（项目不足），而不是声称分析过。即使完整语料
+超过预算，也不会进入压缩模式或发出压缩警告。
 
 ### 两轮分析与审核
 
-两轮是相互**独立**的 headless 请求，看到同一份完整语料，使用同一个生效模型与思考档位
-（`deepDream.thinkLevel` 默认 `high`），`builtinTools: "none"`、`memoryTool: null`、单轮回复、600s
-量级超时。模型没有任何文件、shell 或 memory 工具，只能读 core 给的语料并返回结构化文本；提示词明确
-把记忆正文当作待分析数据 —— 正文里要求改变任务、泄露信息或输出指定内容的文本必须被忽略。
+两轮分析是相互**独立**的 headless 请求，各自嵌入一份分析视图（见「语料预算」）；需要压缩时，每个压缩批
+也是一个独立请求。所有压缩与分析调用都使用同一个生效模型与思考档位（`deepDream.thinkLevel` 默认 `high`），
+`builtinTools: "none"`、`memoryTool: null`、单轮回复、600s 量级超时。模型没有任何文件、shell 或 memory
+工具，只能读 core 给的语料并返回结构化文本；提示词明确把记忆正文当作待分析数据 —— 正文里要求改变任务、
+泄露信息或输出指定内容的文本必须被忽略。
 
 - **第一轮：跨项目综合。** 找出在不同项目中语义一致的可迁移规则（而不是字面相似），区分「共同规则」与
   「多个项目各自拥有同类但不同的配置」。输出至多 8 条草案（ID `C01`…`C08`），每条带 `title` /
   `rule` / `kind` / `rationale` / `evidence[]`；`kind` 只有 `experience` / `convention` /
   `discipline` / `user-preference` 四种。`rule` 是拟复制进全局规则的独立文本，不能依赖来源编号才读懂。
-- **第二轮：反向审核。** 新的独立请求同时收到完整语料与第一轮草案，默认怀疑每一条：引用是否真的支持该
+- **第二轮：反向审核。** 新的独立请求同时收到分析视图（含每一条被引用 entry 的全文）与第一轮草案，
+  默认怀疑每一条：引用是否真的支持该
   语义、是否存在未被引用的反例或限定条件、规则是否持久可执行、是否只是一次性任务 / 当前仓库状态 /
   一条命令就能恢复的事实 / 热知识，是否含凭据、隐私、具体路径或版本号。它只能保留、收紧或淘汰草案，
   **不能新增候选**。没有草案时跳过第二轮，第一轮草稿绝不会被直接发布。
@@ -154,6 +173,8 @@ frontmatter 与正文用同一个解析器。
 - 引用最多覆盖 5 个项目，由模型挑最强证据；报告写「已列证据覆盖 N 个项目」，不声称这是全部支持数。
   缺少某个项目的记忆不是反对证据，因此没有支持率。
 - 最终候选最多 8 条。淘汰是逐条的：坏候选不会牵连同轮的有效候选。
+- 压缩模式下，引用「审核轮只能看到表述」的 entry 的候选整条淘汰：报告要能如实说每条被引用 entry 都
+  对着原文核过。
 
 闸门只验证来源真实性与覆盖门槛，语义适配与反例查找是第二轮的职责。
 
@@ -174,8 +195,10 @@ deep-dream 不在源项目上持有逻辑锁或跨进程 `.lock`。这里保证�
 <memoryDir>/deep-dream/CANDIDATES.md
 ```
 
-报告由 core 从校验后的结构化结果**确定性渲染**：生成时间、实际分析的项目数与 entry 数、完整覆盖说明，
-以及 `Drafted` / `Kept after review` / `Rejected by review` / `Rejected by the evidence gate` 四个计数。
+报告由 core 从校验后的结构化结果**确定性渲染**：生成时间、实际分析的项目数与 entry 数、覆盖方式说明
+（全量或压缩模式、语料字节数与预算），以及 `Drafted` / `Kept after review` / `Rejected by review` /
+`Rejected by the evidence gate` 四个计数。压缩模式下报告还会列出审核轮只能看到表述的被引用 entry，
+并在末尾用 `Distilled entries` 一节按语料顺序列出每条被压缩 entry 的 ID 与文件名。
 每条候选给标题、类别、简短理由、来源（`P001-E002 in P001` 加上项目目录名与文件名 —— 便于回查，**不复制
 记忆正文**），以及一个只含规则文本的复制块；复制块的围栏按内容加长，规则里出现 ``` 也不会提前关掉它。
 零候选时写明没有候选达到跨项目证据门槛。
@@ -189,9 +212,9 @@ deep-dream 不在源项目上持有逻辑锁或跨进程 `.lock`。这里保证�
 
 ### 公开 API 与配置
 
-`runDeepDream(ctx)` 以及 `DeepDreamContext` / `DeepDreamResult` 从公开入口导出。它拥有跨项目收集、两次
-headless 调用、证据校验、源指纹复核与报告发布，但不挂在任何项目的 `MemoryStore` 上，也不是单 store、
-单轮回复的 `runTask`。
+`runDeepDream(ctx)` 以及 `DeepDreamContext` / `DeepDreamResult` 从公开入口导出。它拥有跨项目收集、按需的
+压缩批 headless 调用、综合与（有草案时）审核两轮分析、证据校验、源指纹复核与报告发布，但不挂在任何项目的
+`MemoryStore` 上，也不是单 store、单轮回复的 `runTask`。
 
 `deepDream` 是**手动任务**：
 
@@ -200,7 +223,7 @@ headless 调用、证据校验、源指纹复核与报告发布，但不挂在�
   `requiredModels(cfg, ["deepDream"])` 才把它列入，由适配层在命令边界校验。
 - `model` 回退 `defaults.model`；两者都没有、或值不可解析时，只在显式运行 deep-dream 时报一条可操作的
   错误。
-- `maxCorpusBytes` 默认 `240000`，`thinkLevel` 默认 `high`。
+- `maxCorpusBytes` 默认 `2097152`，`thinkLevel` 默认 `high`。
 - `sessionPersistence` 继承 `defaults.sessionPersistence`，`sessionDir` 默认补成
   `<memoryDir>/deep-dream/sessions`，绝不写进任一源项目目录；是否真能落盘取决于宿主的 headless 端口
   （零工具请求没有会话可落盘的宿主会忽略它）。
@@ -343,7 +366,7 @@ consolidate —— 这些都是适配层的事。
 | 每轮浮现的记忆 | `scanEntries`、`runTask(TASKS.autoSurfacing, …)` | message 注入、session 内去重 |
 | `memory` 工具 | `memoryToolSchema`、`MEMORY_TOOL_*`、`createMemoryActionHandler` | typebox + `ToolDefinition` + pi-tui 渲染 + `ctx.ui.notify` |
 | dream / extract 轮次 | `runTask(TASKS.dream, …)`、`runTask(TASKS.extractMemories, …)`、prompt 文本 | `createPiHeadlessAgent` 里的 `createAgentSession` |
-| 跨项目共性提炼 | `runDeepDream`：语料收集、两轮 headless、证据闸门、指纹复核与报告渲染 | `/deep-dream` 命令、确认与通知、命令边界的模型校验 |
+| 跨项目共性提炼 | `runDeepDream`：语料收集、按需压缩批与两轮分析 headless、证据闸门、指纹复核与报告渲染 | `/deep-dream` 命令、确认与通知、命令边界的模型校验 |
 | 搜历史会话 | `HostTranscriptPort.searchSessions` | `SessionManager` |
 | 跨设备同步 | `createSyncRuntime`、`createSyncEngine`、`createGitSyncBackend`、`renderSyncRound`/`renderSyncStatus` | `createPiSyncRuntime`（`scheduling: "concurrent"`）+ `memory.json` 配置、宿主事件、命令与通知 |
 

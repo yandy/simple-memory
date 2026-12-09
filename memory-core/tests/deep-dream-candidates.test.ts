@@ -363,6 +363,21 @@ describe("gateDeepDreamCandidates: reviewer restrictions and siblings", () => {
 		});
 	});
 
+	it("rejects candidates citing entries the review saw only as summaries", async () => {
+		// 三条证据分别来自三个项目，本身足以通过门槛；只有中间那条是审核轮看到的摘要。
+		const corpus = await buildCorpus(3);
+		const evidence = supportOf(corpus, 3);
+		const citesSummary = candidate({ evidence });
+		const draftIds = new Set(["C01"]);
+
+		const summarized = { draftIds, summaryOnlyIds: new Set([evidence[1]]) };
+		expect(gateDeepDreamCandidates([citesSummary], corpus, summarized)).toEqual({ candidates: [], dropped: 1 });
+		expect(gateDeepDreamCandidates([citesSummary], corpus, { draftIds, summaryOnlyIds: new Set() })).toEqual({
+			candidates: [citesSummary],
+			dropped: 0,
+		});
+	});
+
 	it("keeps a valid candidate when its sibling is dropped", async () => {
 		const corpus = await buildCorpus(3);
 		const bad = candidate({ evidence: supportOf(corpus, 2) });

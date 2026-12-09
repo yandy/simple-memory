@@ -468,7 +468,7 @@ describe("collectDeepDreamCorpus: 预算", () => {
 		expect(error.message).toBe(`Invalid deepDream.maxCorpusBytes: expected a positive integer, got ${shown}`);
 	});
 
-	it("恰好等于预算时通过，少一个字节时报出实际值、上限与配置键", async () => {
+	it("恰好等于预算时通过，少一个字节也照常收集同一份完整语料", async () => {
 		const project = await addDeepDreamProject(root, "git", "alpha");
 		await addDeepDreamEntry(project, "a.md", { body: "中文正文，用来让字节数与字符数不同。" });
 
@@ -481,10 +481,11 @@ describe("collectDeepDreamCorpus: 预算", () => {
 		expect(exact.fingerprint).toBe(full.fingerprint);
 		expect(exact.byteLength).toBe(full.byteLength);
 
-		const error = await rejection(collect({ maxCorpusBytes: full.byteLength - 1 }));
-		expect(error.message).toContain(String(full.byteLength));
-		expect(error.message).toContain(String(full.byteLength - 1));
-		expect(error.message).toContain("deepDream.maxCorpusBytes");
+		const over = await collect({ maxCorpusBytes: full.byteLength - 1 });
+		expect(over.serialized).toBe(full.serialized);
+		expect(over.fingerprint).toBe(full.fingerprint);
+		expect(over.byteLength).toBe(full.byteLength);
+		expect(over.maxCorpusBytes).toBe(full.byteLength - 1);
 	});
 });
 

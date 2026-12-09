@@ -19,7 +19,7 @@
   "deepDream": {
     "model": "provider/model-id",
     "thinkLevel": "high",
-    "maxCorpusBytes": 240000,
+    "maxCorpusBytes": 2097152,
     "sessionPersistence": { "enabled": false }
   },
   "sessionSearch": { "maxSessions": 10, "maxMatches": 5 },
@@ -69,10 +69,10 @@
 | `dream.model` | — | dream 用的模型（`"provider/id"`）。回退 `defaults.model`；没有 `defaults.model` 时必填（必须可解析，不回退父会话模型） |
 | `dream.thinkLevel` | `"high"` | dream 的思考强度：`off` / `minimal` / `low` / `medium` / `high` / `xhigh` |
 | `dream.sessionPersistence.*` | 继承 `defaults` | 把 dream 会话落盘（调试/审计用） |
-| `deepDream.model` | — | `/deep-dream` 两轮分析用的模型（`"provider/id"`）。回退 `defaults.model`；**只在命令边界按需校验**，缺失不影响会话启动 |
-| `deepDream.thinkLevel` | `"high"` | 两轮分析的思考强度 |
-| `deepDream.maxCorpusBytes` | `240000` | 完整语料序列化后的 UTF-8 字节预算；超出即拒绝运行，不截断（语义见 [memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)） |
-| `deepDream.sessionPersistence.*` | 继承 `defaults` | 把 `/deep-dream` 的两轮分析会话落盘到 `<memoryDir>/deep-dream/sessions/`（调试/审计用） |
+| `deepDream.model` | — | `/deep-dream` 的压缩调用与两轮分析用的模型（`"provider/id"`）。回退 `defaults.model`；**只在命令边界按需校验**，缺失不影响会话启动 |
+| `deepDream.thinkLevel` | `"high"` | 压缩调用与两轮分析的思考强度 |
+| `deepDream.maxCorpusBytes` | `2097152` | 每一次模型调用嵌入的语料视图的 UTF-8 字节预算，同时是全量/压缩模式的分界；按上下文窗口的建议值：128K 约 `240000`，200K 约 `400000`，1M 用默认值（按约 3.3 字节/token 估算）（语义见 [memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)） |
+| `deepDream.sessionPersistence.*` | 继承 `defaults` | 把 `/deep-dream` 的压缩调用与两轮分析会话落盘到 `<memoryDir>/deep-dream/sessions/`（调试/审计用） |
 | `sessionSearch.maxSessions` | `10` | `search scope=sessions` 扫描的最大会话数 |
 | `sessionSearch.maxMatches` | `5` | 历史检索返回的最大命中数 |
 | `autoSurfacing.enabled` | `true` | ⭐ 开启每回合的 entry 自动注入 |
@@ -411,9 +411,9 @@ Sync: ready
 
 ### `/deep-dream`
 
-跨项目共性提炼，手动运行、没有参数：它只读本机记忆根下**所有项目**的完整 entry，跑两轮模型分析
-（跨项目综合 + 独立反向审核），把候选报告写进记忆根下的 `deep-dream/` 目录。源记忆全程只读，报告也不会
-自动进入任何项目、不参与注入或召回、不在同步范围内。
+跨项目共性提炼，手动运行、没有参数：它只读本机记忆根下**所有项目**的完整 entry。语料不超预算时直接跑两轮
+模型分析（跨项目综合 + 独立反向审核）；超预算时先按需要分批压缩 entry，再跑同样的两轮分析。候选报告写进
+记忆根下的 `deep-dream/` 目录。源记忆全程只读，报告也不会自动进入任何项目、不参与注入或召回、不在同步范围内。
 
 1. 先确认记忆层已经初始化，再检查是否已有一次运行：未初始化时直接说明原因；重复调用报 `Deep dream is
    already running.`，不会第二次弹确认框，也不会进入模型校验。
@@ -423,15 +423,20 @@ Sync: ready
 3. 确认框是唯一的隐私披露点：`Analyze all project memories under <memoryDir> with <model>; full entry
    contents are sent to that model; source memories remain read-only`。拒绝、确认框抛错、或确认期间
    会话已被换掉，都不启动。
-4. 后台跑两轮（每轮 600s 量级）并显示状态行 `Analyzing project memories...`。运行期间换会话、`/new`、
-   切换、`fork`、`reload` 以及 `session_shutdown` 都会取消它。
+4. 后台先按需运行压缩批（只有语料超预算时才有），再跑两轮分析；每次调用都是 600s 量级，并显示状态行
+   `Analyzing project memories...`。运行期间换会话、`/new`、切换、`fork`、`reload` 以及 `session_shutdown`
+   都会取消它。语料超过 `deepDream.maxCorpusBytes` 预算时先发一条 warning（`Deep dream: the corpus is
+   <bytes> bytes, over the <budget>-byte budget; running in distilled mode — the largest entries will be
+   summarised for analysis`），随后自动改用压缩模式，状态行换成 `Distilling entries (batch <n>, <m> so far)...`，
+   成功通知在覆盖范围之后点明压缩了多少条大 entry（`; distilled mode: <N> large entries summarised during
+   analysis`）。所有压缩与分析调用都使用同一个生效模型和思考档位。
 5. 结束通知给候选数、实际分析的项目与 entry 数以及报告路径：`Deep dream: <N> candidates from <P>
    projects, <E> entries. Report: <path>`；零候选是**正常结果**：`Deep dream: no candidates cleared the
    cross-project evidence bar; analyzed <P> projects, <E> entries. Report: <path>`。少于两个非空项目时
    没有运行模型，通知明确写 `did not run`、实际项目/entry 数与至少需要两个项目，不使用上面的分析完成
    措辞；失败通知 `Deep dream failed: <message>`。
 
-把 `deepDream.sessionPersistence.enabled` 打开后，两轮分析各自是一个独立会话，落盘在
+把 `deepDream.sessionPersistence.enabled` 打开后，每个压缩调用与两轮分析各自是一个独立会话，全部落盘在
 `<memoryDir>/deep-dream/sessions/` —— 不会写进任何源项目目录，默认仍是内存会话。发现范围、语料预算、
 支持门槛、证据闸门、源变化失败与报告结构见
 [memory-core 参考](./memory-core.zh.md#deep-dream跨项目共性提炼)。
@@ -452,7 +457,7 @@ Sync: ready
     home__yandy__workspace__scratch/   ← 非 git 目录 /home/yandy/workspace/scratch
   deep-dream/
     CANDIDATES.md          — `/deep-dream` 的候选报告（不在任何项目目录里，因此不参与同步）
-    sessions/              — 两轮分析的调试会话，仅在开启 deepDream.sessionPersistence 时出现
+    sessions/              — 压缩调用与两轮分析的调试会话，仅在开启 deepDream.sessionPersistence 时出现
 ```
 
 目录名的推导规则：
@@ -487,6 +492,7 @@ pi-memory 在 Windows 上原生可用，不需要 WSL。
 | extract 写入了记忆 | `Extracted <N> memory.` / `Extracted <N> memories.` |
 | extract 失败 | `Extract failed: <message>` —— 每会话最多一次 |
 | `/dream` 结束 / 失败 | headless agent 的摘要 / `Dream failed: <message>` |
+| `/deep-dream` 语料超预算 | `Deep dream: the corpus is <bytes> bytes, over the <budget>-byte budget; running in distilled mode — the largest entries will be summarised for analysis`（warning 级） |
 | `/deep-dream` 结束 / 失败 | `Deep dream: … Report: <path>` / `Deep dream failed: <message>` |
 | `/deep-dream` 不可用（模型缺失或解析不出） | `Deep dream unavailable — check memory.json:` + 每行一条 `- <error>` |
 | `/deep-dream` 记忆层未初始化 | `Memory not initialized.` / `Memory not initialized — <first config error>; run /memory for details` |

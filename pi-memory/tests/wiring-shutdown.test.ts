@@ -145,6 +145,10 @@ describe("index wiring — session_shutdown", () => {
 						entryCount: 2,
 						candidateCount: 1,
 						stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+						mode: "full",
+						corpusBytes: 2048,
+						distilledEntryCount: 0,
+						summaryOnlyCitedIds: [],
 					});
 				}),
 		);

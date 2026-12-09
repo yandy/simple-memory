@@ -322,6 +322,10 @@ const DEEP_DREAM_RESULT: DeepDreamResult = {
 	entryCount: 2,
 	candidateCount: 1,
 	stats: { drafted: 1, reviewKept: 1, rejectedByReview: 0, rejectedByGate: 0 },
+	mode: "full",
+	corpusBytes: 2048,
+	distilledEntryCount: 0,
+	summaryOnlyCitedIds: [],
 };
 
 /** 「cwd → 目录末段」的唯一实现：`setupSession` 与 `resolveMemoryDir` 的 stub 必须用同一条规则。 */

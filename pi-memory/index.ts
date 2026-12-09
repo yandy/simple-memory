@@ -10,6 +10,7 @@ import type {
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	buildIndexSection,
+	type DeepDreamProgress,
 	type DeepDreamResult,
 	indexCapacity,
 	indexInjectionCapacity,
@@ -74,7 +75,7 @@ function extractAgentsMdBlocks(systemPrompt: string): string[] {
  * 只等 `lock.timeoutMs`（默认 5s），所以「dream 在途 + session 已销毁」是常态路径；通知 / 清状态
  * 自己抛错也不能逃逸成未处理 rejection（没有全局 handler 时 Node 会直接杀掉进程）。
  */
-function notifyDream(ui: ExtensionUIContext | undefined, message: string, level: "info" | "error"): void {
+function notifyDream(ui: ExtensionUIContext | undefined, message: string, level: "info" | "warning" | "error"): void {
 	try {
 		ui?.notify(message, level);
 	} catch {
@@ -107,7 +108,7 @@ const DEEP_DREAM_STATUS = "deep-dream";
  * 但 deep-dream 要跑两轮 600s 的 headless，并且可能在确认框之后的任何时刻被换会话收掉，
  * 所以连“读 UI”这一步也必须允许 ui 为 `undefined`（无 UI / 已失效）。
  */
-function notifySafe(ui: ExtensionUIContext | undefined, message: string, level: "info" | "error"): void {
+function notifySafe(ui: ExtensionUIContext | undefined, message: string, level: "info" | "warning" | "error"): void {
 	try {
 		ui?.notify(message, level);
 	} catch {
@@ -161,14 +162,24 @@ async function confirmSafe(
 	}
 }
 
+/** 通知文案共用的英文单复数选择，避免压缩一条时写出「1 large entries」。 */
+function plural(count: number, one: string, many: string): string {
+	return count === 1 ? one : many;
+}
+
 /**
  * 成功与零候选共用的通知文案：候选数、实际覆盖范围和报告路径。
  * 零候选是**正常结果**（没有合格共性时正确输出就是零条），所以措辞不说「失败」。
  */
 function deepDreamSummary(result: DeepDreamResult): string {
-	const projects = `${result.projectCount} ${result.projectCount === 1 ? "project" : "projects"}`;
-	const entries = `${result.entryCount} ${result.entryCount === 1 ? "entry" : "entries"}`;
-	const scope = `${projects}, ${entries}`;
+	const projects = `${result.projectCount} ${plural(result.projectCount, "project", "projects")}`;
+	const entries = `${result.entryCount} ${plural(result.entryCount, "entry", "entries")}`;
+	// 压缩模式下覆盖范围不变（同一个模型、同一批 entry），多出来的只是“最大的几条以表述参与”。
+	const distilled =
+		result.mode === "distilled"
+			? `; distilled mode: ${result.distilledEntryCount} large ${plural(result.distilledEntryCount, "entry", "entries")} summarised during analysis`
+			: "";
+	const scope = `${projects}, ${entries}${distilled}`;
 	if (result.projectCount < 2) {
 		return `Deep dream: did not run; found ${scope}; cross-project analysis needs at least 2 projects, so no model was called. Report: ${result.reportPath}`;
 	}
@@ -1494,7 +1505,30 @@ export default function (pi: ExtensionAPI) {
 			// 两轮 headless 的端口现在就造：`ctx.modelRegistry` 拿不到晚于命令边界。
 			const headless = headlessFor(modelRegistry);
 			setStatusSafe(ui, DEEP_DREAM_STATUS, "Analyzing project memories...");
-			const deepRun = runDeepDream({ cfg: activeConfig, ports: { headless }, signal: controller.signal });
+			// 进度回调在**同步段之后**执行（core 每判定一次模式 / 跑完一批调用一次），所以它只用快照的 `ui`；
+			// 两个安全包装各自吞掉 UI 错误，回调因此不会把异常抛回 core 的运行。
+			const onProgress = (event: DeepDreamProgress): void => {
+				if (event.type === "mode") {
+					if (event.mode !== "distilled") return;
+					notifySafe(
+						ui,
+						`Deep dream: the corpus is ${event.corpusBytes} bytes, over the ${event.maxCorpusBytes}-byte budget; running in distilled mode — the largest entries will be summarised for analysis`,
+						"warning",
+					);
+					return;
+				}
+				setStatusSafe(
+					ui,
+					DEEP_DREAM_STATUS,
+					`Distilling entries (batch ${event.batch}, ${event.distilledTotal} so far)...`,
+				);
+			};
+			const deepRun = runDeepDream({
+				cfg: activeConfig,
+				ports: { headless },
+				signal: controller.signal,
+				onProgress,
+			});
 			track(deepRun);
 			// 两参 `.then`：成功与失败分支都不再读 ctx，且通知自己抛错不会进另一分支。
 			void deepRun
