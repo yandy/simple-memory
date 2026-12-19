@@ -420,8 +420,8 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		await commands["memory"].handler("", s.uiCtx(uiWith(notify)));
 
 		expect(notify.mock.calls[0][0]).toContain("not initialized");
-		expect(notify.mock.calls[0][0]).toContain('set "sync.remote" in memory.json');
-		expect(notify.mock.calls[1][0]).toContain('set "sync.remote" in memory.json');
+		expect(notify.mock.calls[0][0]).toContain('set "sync.remote" in settings.json (extensionSettings.pi-memory)');
+		expect(notify.mock.calls[1][0]).toContain('set "sync.remote" in settings.json (extensionSettings.pi-memory)');
 		expect(syncEvents).not.toContain("init:start");
 		expect(syncEvents).not.toContain("fetch");
 		expect(syncEvents).not.toContain("pull");
@@ -1051,7 +1051,7 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		await handlers["session_start"][0]({ reason: "startup" }, s.uiCtx());
 		await commands["memory"].handler("sync", s.uiCtx(uiWith(notify)));
 		expect(notify.mock.calls.at(-1)?.[0]).toContain('set "sync.enabled"');
-		expect(notify.mock.calls.at(-1)?.[0]).toContain("memory.json");
+		expect(notify.mock.calls.at(-1)?.[0]).toContain("extensionSettings.pi-memory");
 
 		projectIdentityMock.mockResolvedValueOnce({ kind: "local", key: s.cwd });
 		await enableSync();

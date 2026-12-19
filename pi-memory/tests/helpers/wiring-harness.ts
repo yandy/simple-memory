@@ -296,7 +296,7 @@ export function resetWiringMocks(): void {
 			const model = ctx?.cfg?.dream?.model ?? ctx?.cfg?.defaults?.model;
 			if (model === undefined) {
 				return Promise.reject(
-					new Error('no model for dream — set "dream.model" or "defaults.model" in memory.json'),
+					new Error('no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)'),
 				);
 			}
 			return Promise.resolve("consolidated");

@@ -1125,7 +1125,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	const SYNC_USAGE =
-		'Usage: /memory sync [status] | pull | push | remote <url> | unlock. Initialization is automatic; set "sync.enabled" and "sync.remote" in memory.json.';
+		'Usage: /memory sync [status] | pull | push | remote <url> | unlock. Initialization is automatic; set "sync.enabled" and "sync.remote" in settings.json (extensionSettings.pi-memory).';
 
 	function showSyncConfigError(ui: ExtensionUIContext): boolean {
 		if (!configError) return false;
@@ -1141,7 +1141,7 @@ export default function (pi: ExtensionAPI) {
 			ui,
 			reason
 				? `Memory sync unavailable:\n${reason}`
-				: 'Memory sync unavailable: sync is not enabled; set "sync.enabled" and "sync.remote" in memory.json.',
+				: 'Memory sync unavailable: sync is not enabled; set "sync.enabled" and "sync.remote" in settings.json (extensionSettings.pi-memory).',
 			"info",
 		);
 	}
@@ -1169,7 +1169,7 @@ export default function (pi: ExtensionAPI) {
 			if (!status.value.initialized) {
 				notifySync(
 					ui,
-					'Memory sync is not initialized: set "sync.remote" in memory.json; initialization runs at session start, or use /memory sync pull to retry.',
+					'Memory sync is not initialized: set "sync.remote" in settings.json (extensionSettings.pi-memory); initialization runs at session start, or use /memory sync pull to retry.',
 					"info",
 				);
 				return;
@@ -1255,7 +1255,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			notifySync(
 				ui,
-				`Memory sync remote: ${syncErrorMessage(remote)}\nOrigin changed and this project's baseline was reset; memory.json was not modified.`,
+				`Memory sync remote: ${syncErrorMessage(remote)}\nOrigin changed and this project's baseline was reset; settings.json was not modified.`,
 				"info",
 			);
 		} catch (error) {

@@ -58,8 +58,8 @@ describe("index wiring — config errors", () => {
 			expect(notify.mock.calls[0][0].split("\n")).toEqual([
 				"Memory: misconfigured",
 				"Dir: not initialized",
-				'- no model for dream — set "dream.model" or "defaults.model" in memory.json',
-				'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in memory.json',
+				'- no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
+				'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
 			]);
 			expect(notify.mock.calls[0][0]).not.toContain(s.dir);
 
@@ -178,8 +178,8 @@ describe("index wiring — config errors", () => {
 		expect(notify.mock.calls[0][1]).toBe("error");
 		expect(notify.mock.calls[0][0].split("\n")).toEqual([
 			"pi-memory config error:",
-			'- no model for dream — set "dream.model" or "defaults.model" in memory.json',
-			'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in memory.json',
+			'- no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
+			'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
 		]);
 
 		// `Memory: misconfigured` + 同样的错误行，且不解析目录
@@ -187,8 +187,8 @@ describe("index wiring — config errors", () => {
 		const status = notify.mock.calls[1][0].split("\n");
 		expect(status.slice(0, 2)).toEqual(["Memory: misconfigured", "Dir: not initialized"]);
 		expect(status.slice(2)).toEqual([
-			'- no model for dream — set "dream.model" or "defaults.model" in memory.json',
-			'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in memory.json',
+			'- no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
+			'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
 		]);
 	});
 
@@ -228,7 +228,7 @@ describe("index wiring — config errors", () => {
 		];
 
 		for (const row of rows) {
-			// 逐行写进 memory.json：`undefined` 会被 JSON.stringify 丢掉，正好等于「没配这个键」。
+			// 逐行写进扩展配置：`undefined` 会被 JSON.stringify 丢掉，正好等于「没配这个键」。
 			await s.writeConfig({ dream: { model: row.dreamModel } });
 			const notify = vi.fn();
 			const { pi, tools, handlers } = createFakePi();
@@ -263,7 +263,7 @@ describe("index wiring — config errors", () => {
 
 
 	// 宿主契约之外的抛错（registry 既没有 getAvailable 也没有 getAll，或 loadConfig 里的
-	// getAgentDir 炸了）必须在**复位之后**才发生：否则 session_start 一抛出，三条复位路径一条都
+	// pi.getSettings 炸了）必须在**复位之后**才发生：否则 session_start 一抛出，三条复位路径一条都
 	// 不会跑，上一 session 的 store / memoryDir 就留在**已注册**的 `memory` 工具背后 ——
 	// 项目 B 的 agent 能写进项目 A 的目录（Plan C ledger R51）。
 	it("clears the previous session's state when the model registry violates the contract", async () => {
@@ -318,27 +318,27 @@ describe("index wiring — config errors", () => {
 		notify.mockClear();
 
 		vi.mocked(loadConfig).mockImplementationOnce(async () => {
-			throw new Error("getAgentDir failed");
+			throw new Error("getSettings failed");
 		});
 		// 不再把裸 reject 冒给宿主（spec §2.4）：转成配置错误态
 		await expect(handlers["session_start"][0]({}, ctxUI())).resolves.toBeUndefined();
 		expect(notify.mock.calls[0][1]).toBe("error");
 		expect(notify.mock.calls[0][0]).toBe(
-			"pi-memory config error:\n- Failed to load memory config: getAgentDir failed",
+			"pi-memory config error:\n- Failed to load memory config: getSettings failed",
 		);
 
 		// 已注册的工具报真实原因，而不是笼统的「未初始化」
 		await expect(
 			tools[0].execute("c1", { action: "list" }, undefined, undefined, undefined),
 		).rejects.toThrow(
-			"Memory not initialized — Failed to load memory config: getAgentDir failed; run /memory for details",
+			"Memory not initialized — Failed to load memory config: getSettings failed; run /memory for details",
 		);
 
 		// 复位仍然生效：/memory 不显示上一会话的 s.dir
 		await commands["memory"].handler("", ctxUI());
 		const lines = notify.mock.calls[1][0].split("\n");
 		expect(lines.slice(0, 2)).toEqual(["Memory: misconfigured", "Dir: not initialized"]);
-		expect(lines[2]).toBe("- Failed to load memory config: getAgentDir failed");
+		expect(lines[2]).toBe("- Failed to load memory config: getSettings failed");
 		expect(notify.mock.calls[1][0]).not.toContain(s.dir);
 	});
 
@@ -376,7 +376,7 @@ describe("index wiring — config errors", () => {
 		await expect(
 			tools[0].execute("c1", { action: "list" }, undefined, undefined, undefined),
 		).rejects.toThrow(
-			'Memory not initialized — no model for dream — set "dream.model" or "defaults.model" in memory.json; run /memory for details',
+			'Memory not initialized — no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory); run /memory for details',
 		);
 	});
 
@@ -393,8 +393,8 @@ describe("index wiring — config errors", () => {
 		const confirm = vi.fn().mockResolvedValue(true);
 		const ctxUI = () => s.uiCtx({ hasUI: true, ui: { notify, confirm, setStatus: vi.fn() } });
 		const errorLines = [
-			'- no model for dream — set "dream.model" or "defaults.model" in memory.json',
-			'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in memory.json',
+			'- no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
+			'- no model for autoSurfacing — set "autoSurfacing.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
 		];
 		const { pi, tools, commands, handlers } = createFakePi();
 		memoryFactory(pi as any);
@@ -512,7 +512,7 @@ describe("index wiring — default sync config", () => {
 		expect(notify.mock.calls[0][1]).toBe("error");
 		expect(notify.mock.calls[0][0]).toContain("pi-memory sync error:");
 		expect(notify.mock.calls[0][0]).toContain(
-			'set "sync.remote" to a git remote URL in memory.json',
+			'set "sync.remote" to a git remote URL in settings.json (extensionSettings.pi-memory)',
 		);
 		expect(notify.mock.calls[0][0]).not.toContain("pi-memory config error:");
 
@@ -526,7 +526,7 @@ describe("index wiring — default sync config", () => {
 		notify.mockClear();
 		await commands["memory"].handler("", s.uiCtx(uiWith(notify)));
 		expect(notify.mock.calls[0][0]).toContain(`Dir: ${s.dir}`);
-		expect(notify.mock.calls[0][0]).toContain('setting "sync.enabled": false in memory.json');
+		expect(notify.mock.calls[0][0]).toContain('setting "sync.enabled": false in settings.json (extensionSettings.pi-memory)');
 		expect(notify.mock.calls[0][0]).not.toContain("Memory: misconfigured");
 	});
 });

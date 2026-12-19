@@ -12,7 +12,7 @@ import {
 	syncErrorMessage,
 	writeManifest,
 } from "@yandy0725/memory-core";
-import type { MemoryConfig } from "./config";
+import { PI_EXTENSION_SETTINGS_KEY, type MemoryConfig } from "./config";
 
 /**
  * pi 的同步适配层：**只有宿主文案与出口包装**。
@@ -22,7 +22,7 @@ import type { MemoryConfig } from "./config";
  *
  * - 调度固定 `concurrent`：pi 的活动在公开调用返回前就开始并登记，与其他会话级工作并发。
  * - 漂移提示只指向 `/memory sync remote`；「未初始化却要换远端」的指引另指向 pi 的配置来源
- *   `memory.json` —— core 不认宿主的斜杠命令。
+ *   `settings.json (extensionSettings.pi-memory)` —— core 不认宿主的斜杠命令。
  * - 报告的尾部行（索引只在会话开始冻结）同样是 pi 的展示策略。
  * - backend/engine/manifest writer 原样注入**公开** core 出口：接线测试的包装工厂与
  *   `writeManifest` 故障注入因此继续命中真实现，而不是被 core 内部的相对 import 绕开。
@@ -32,11 +32,11 @@ import type { MemoryConfig } from "./config";
 const ORIGIN_DRIFT_MESSAGE =
 	'sync.remote differs from the initialized origin; continuing to use origin (use "/memory sync remote <url>" to change it)';
 
-/** 错误文案里点名的配置来源：pi 的配置文件叫 memory.json（core 不内置这个名字）。 */
-export const PI_CONFIG_SOURCE = "memory.json";
+/** 错误文案里点名的配置来源：pi 的 settings 文件与本扩展段（core 不内置这些名字）。 */
+export const PI_CONFIG_SOURCE = `settings.json (extensionSettings.${PI_EXTENSION_SETTINGS_KEY})`;
 
-/** 尚未初始化却请求换远端：pi 的配置来源叫 memory.json。 */
-const UNINITIALIZED_REMOTE_CHANGE = 'sync is not initialized: set "sync.remote" in memory.json instead';
+/** 尚未初始化却请求换远端：指引用户修改 pi 的扩展配置段。 */
+const UNINITIALIZED_REMOTE_CHANGE = `sync is not initialized: set "sync.remote" in ${PI_CONFIG_SOURCE} instead`;
 
 /** 索引在会话内冻结：手动同步只改磁盘，下一轮 prompt 仍是同一个值。 */
 const FROZEN_PROMPT_LINE = "Prompt index: frozen for this session; manual sync updates disk only.";
