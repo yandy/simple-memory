@@ -44,7 +44,7 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 ## Constraints
 
 - pi 1.5.0 的 `pi.getSettings()` 已公开，返回全局与项目深合并、并应用 overrides 后的 settings。
-- 实测 pi 1.5.0 会保留未知顶层键 `extensionSettings`；其中的 `memory` 可随全局/项目 settings 深合并。项目不受信任时，项目层不会进入结果。
+- 实测 pi 1.5.0 会保留未知顶层键 `extensionSettings`；其中的 `pi-memory` 可随全局/项目 settings 深合并。项目不受信任时，项目层不会进入结果。
 - `Settings` 类型没有声明自定义的 `extensionSettings`，读取时在适配层做未知值收窄，不扩展或修改宿主类型。
 - core 保持宿主中立，不能出现 `settings.json`、`extensionSettings.pi-memory` 等 pi 专属字符串。
 - 历史 spec 是历史记录，不回改其中对 `memory.json` 的描述。
@@ -98,7 +98,7 @@ no model for dream — set "dream.model" or "defaults.model" in settings.json (e
 新增负向钉子：
 
 - 只有旧 `memory.json` 时使用默认值，证明硬切换。
-- 顶层 `memory` 或 `extensionSettings["pi-memory"]` 不被读取。
+- 顶层 `memory` 或其他扩展段（例如 `extensionSettings.other`）不被读取。
 - `extensionSettings.pi-memory` 为 `null` / 非对象时回退默认值；`extensionSettings.memory` 与顶层 `memory` 一样不被读取。
 
 接线测试 harness 的 fake `pi` 提供 `getSettings()`，`setupSession()` 写入的是 `agentDir/settings.json` 的 `extensionSettings.pi-memory`；依赖真实配置的直接 `loadConfig()` 调用改为传入该 settings。所有精确错误文案与「同步命令不改配置文件」的断言改用新来源和 `settings.json`。
