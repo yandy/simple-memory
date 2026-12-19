@@ -22,8 +22,9 @@ Or add it to `~/.pi/agent/settings.json`:
 
 ## Configure a model first
 
+Add the following to `~/.pi/agent/settings.json`. Merge `extensionSettings` into the existing JSON object instead of replacing the whole file:
+
 ```json
-// ~/.pi/agent/settings.json
 {
   "extensionSettings": {
     "pi-memory": { "defaults": { "model": "provider/model-id" } }
@@ -57,10 +58,9 @@ initialise nothing.
 ## Cross-device sync (enabled by default)
 
 Set `sync.remote` to push **this project's** memory entries to a git remote so another machine working on
-the same repository shares them:
+the same repository shares them. In the same `~/.pi/agent/settings.json`:
 
 ```json
-// ~/.pi/agent/settings.json
 {
   "extensionSettings": {
     "pi-memory": { "sync": { "remote": "git@github.com:you/project-memory.git" } }

@@ -21,8 +21,9 @@ pi install npm:@yandy0725/pi-memory
 
 ## 先配一个模型
 
+把下面的配置加入 `~/.pi/agent/settings.json`。如果文件里已有其他设置，请把 `extensionSettings` 合并进同一个 JSON 对象，不要整个覆盖文件：
+
 ```json
-// ~/.pi/agent/settings.json
 {
   "extensionSettings": {
     "pi-memory": { "defaults": { "model": "provider/model-id" } }
@@ -50,10 +51,9 @@ pi install npm:@yandy0725/pi-memory
 
 ## 跨设备同步（默认启用）
 
-设置 `sync.remote`，把**当前项目**的记忆 entry 推进一个 git 远端，同一仓库在另一台机器上打开时共用一份：
+设置 `sync.remote`，把**当前项目**的记忆 entry 推进一个 git 远端，同一仓库在另一台机器上打开时共用一份。在同一个 `~/.pi/agent/settings.json` 中：
 
 ```json
-// ~/.pi/agent/settings.json
 {
   "extensionSettings": {
     "pi-memory": { "sync": { "remote": "git@github.com:you/project-memory.git" } }
