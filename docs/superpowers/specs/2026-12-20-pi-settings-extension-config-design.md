@@ -1,7 +1,7 @@
-# Design: pi-memory 改用 `settings.json` 的 `extensionSettings.memory`
+# Design: pi-memory 改用 `settings.json` 的 `extensionSettings.pi-memory`
 
 **Date:** 2026-12-20
-**Status:** draft
+**Status:** approved
 
 ## Summary
 
@@ -10,7 +10,7 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 ```json
 {
   "extensionSettings": {
-    "memory": {
+    "pi-memory": {
       "defaults": { "model": "provider/model-id" },
       "sync": { "remote": "git@github.com:you/project-memory.git" }
     }
@@ -18,7 +18,7 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 }
 ```
 
-全局文件仍是 `~/.pi/agent/settings.json`，项目文件仍是 `<cwd>/.pi/settings.json`。两层的深合并、项目信任与 settings 覆盖都由 pi 负责；pi-memory 只从合并结果中取出 `extensionSettings.memory`，再交给 core 的 `mergeConfig` 补默认值。
+全局文件仍是 `~/.pi/agent/settings.json`，项目文件仍是 `<cwd>/.pi/settings.json`。两层的深合并、项目信任与 settings 覆盖都由 pi 负责；pi-memory 只从合并结果中取出 `extensionSettings.pi-memory`，再交给 core 的 `mergeConfig` 补默认值。
 
 这是**硬切换**：旧的 `~/.pi/agent/memory.json` 与 `<cwd>/.pi/memory.json` 不再被读取，也不做自动迁移或运行时提示。
 
@@ -29,7 +29,7 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 - 配置统一进入 pi 的 `settings.json`，与扩展安装等设置共用同一文件。
 - 保留现有 `MemoryConfig` 字段、默认值、模型/路径/同步校验和 `dream.nudgeAfter*` 宿主扩展位。
 - 全局 → 可信项目的覆盖语义不变：嵌套对象逐键合并，项目优先。
-- 所有指向配置位置的用户可见错误都改为 `settings.json (extensionSettings.memory)`。
+- 所有指向配置位置的用户可见错误都改为 `settings.json (extensionSettings.pi-memory)`。
 - 双语文档、同步 e2e 指南及 dsh 文档中对 pi 配置来源的描述同步更新。
 
 ### Non-goals
@@ -46,14 +46,14 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 - pi 1.5.0 的 `pi.getSettings()` 已公开，返回全局与项目深合并、并应用 overrides 后的 settings。
 - 实测 pi 1.5.0 会保留未知顶层键 `extensionSettings`；其中的 `memory` 可随全局/项目 settings 深合并。项目不受信任时，项目层不会进入结果。
 - `Settings` 类型没有声明自定义的 `extensionSettings`，读取时在适配层做未知值收窄，不扩展或修改宿主类型。
-- core 保持宿主中立，不能出现 `settings.json`、`extensionSettings.memory` 等 pi 专属字符串。
+- core 保持宿主中立，不能出现 `settings.json`、`extensionSettings.pi-memory` 等 pi 专属字符串。
 - 历史 spec 是历史记录，不回改其中对 `memory.json` 的描述。
 
 ## Approaches considered
 
 | Approach | Trade-off | Decision |
 |---|---|---|
-| `pi.getSettings()` + 提取 `extensionSettings.memory` | 直接使用宿主已合并的有效配置；无需知道文件路径、信任判断或重复实现合并。测试可注入 settings 对象。 | **选择** |
+| `pi.getSettings()` + 提取 `extensionSettings.pi-memory` | 直接使用宿主已合并的有效配置；无需知道文件路径、信任判断或重复实现合并。测试可注入 settings 对象。 | **选择** |
 | 在 `loadConfig()` 内用 `SettingsManager.create()` | 仍是 pi 公开 API，但会重新读文件并自行传 `projectTrusted`，可能与宿主已经应用的 overrides 不一致，也重复了宿主职责。 | 不选 |
 | 适配层自己读两个 `settings.json` | 可保留旧 `loadConfig(ctx)` 形状，但要重复实现 JSON 解析、深合并、项目信任与错误处理。 | 不选 |
 | 继续支持 `memory.json` 回退 | 老用户无需迁移，但存在两个来源和优先级，文档与测试都要长期保留两套语义。 | 用户明确选择硬切换，不选 |
@@ -66,7 +66,7 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 
 - 删除 `readFile`、`node:path`、`CONFIG_DIR_NAME`、`getAgentDir`、`configFiles()` 与 `LoadConfigContext`。
 - `loadConfig()` 的入参改为 pi 的有效 settings（`unknown`），另保留平台注入缝用于 `memoryDir` 的 `~` 展开测试。
-- 安全提取 `settings.extensionSettings.memory`：路径中任一层缺失或不是 plain object 时按 `{}` 处理，不抛错。
+- 安全提取 `settings.extensionSettings["pi-memory"]`：路径中任一层缺失或不是 plain object 时按 `{}` 处理，不抛错。
 - 只对这一份 overlay 执行一次 `mergeConfig(DEFAULT_CONFIG + 默认 memoryDir, overlay)`；`host` 直接从同一 overlay 的 `dream` 读取。
 - `memoryDir` 的 `expandTilde` 行为不变。
 
@@ -77,13 +77,13 @@ pi-memory 不再读取独立的 `memory.json`，改为从 pi 的有效 settings 
 `PI_CONFIG_SOURCE` 改为：
 
 ```text
-settings.json (extensionSettings.memory)
+settings.json (extensionSettings.pi-memory)
 ```
 
 core 生成的文案因此形如：
 
 ```text
-no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.memory)
+no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)
 ```
 
 `/deep-dream` 的检查标题、同步 remote 指引、路径错误和关闭同步提示都使用同一来源。`sync.ts` 中「未初始化却要求换 remote」的专属文案同步更新。
@@ -92,16 +92,16 @@ no model for dream — set "dream.model" or "defaults.model" in settings.json (e
 
 `pi-memory/tests/config-paths.test.ts` 更名为 `config.test.ts`，并分为两组：
 
-1. **settings 接线**：用临时全局/项目 `settings.json` 和真实 `SettingsManager` 验证 `extensionSettings.memory` 的项目覆盖、信任排除，以及 `pi.getSettings()` 同源对象的读取方式。
+1. **settings 接线**：用临时全局/项目 `settings.json` 和真实 `SettingsManager` 验证 `extensionSettings.pi-memory` 的项目覆盖、信任排除，以及 `pi.getSettings()` 同源对象的读取方式。
 2. **配置语义**：把原先写入 `memory.json` 的 overlay 直接作为有效 settings 输入；保留模型、默认值、路径展开、nudge、未知旧键等全部既有用例。
 
 新增负向钉子：
 
 - 只有旧 `memory.json` 时使用默认值，证明硬切换。
 - 顶层 `memory` 或 `extensionSettings["pi-memory"]` 不被读取。
-- `extensionSettings.memory` 为 `null` / 非对象时回退默认值。
+- `extensionSettings.pi-memory` 为 `null` / 非对象时回退默认值；`extensionSettings.memory` 与顶层 `memory` 一样不被读取。
 
-接线测试 harness 的 fake `pi` 提供 `getSettings()`，`setupSession()` 写入的是 `agentDir/settings.json` 的 `extensionSettings.memory`；依赖真实配置的直接 `loadConfig()` 调用改为传入该 settings。所有精确错误文案与「同步命令不改配置文件」的断言改用新来源和 `settings.json`。
+接线测试 harness 的 fake `pi` 提供 `getSettings()`，`setupSession()` 写入的是 `agentDir/settings.json` 的 `extensionSettings.pi-memory`；依赖真实配置的直接 `loadConfig()` 调用改为传入该 settings。所有精确错误文案与「同步命令不改配置文件」的断言改用新来源和 `settings.json`。
 
 ### 4. 文档
 
