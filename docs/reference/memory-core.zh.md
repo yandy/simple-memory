@@ -368,7 +368,7 @@ consolidate —— 这些都是适配层的事。
 | dream / extract 轮次 | `runTask(TASKS.dream, …)`、`runTask(TASKS.extractMemories, …)`、prompt 文本 | `createPiHeadlessAgent` 里的 `createAgentSession` |
 | 跨项目共性提炼 | `runDeepDream`：语料收集、按需压缩批与两轮分析 headless、证据闸门、指纹复核与报告渲染 | `/deep-dream` 命令、确认与通知、命令边界的模型校验 |
 | 搜历史会话 | `HostTranscriptPort.searchSessions` | `SessionManager` |
-| 跨设备同步 | `createSyncRuntime`、`createSyncEngine`、`createGitSyncBackend`、`renderSyncRound`/`renderSyncStatus` | `createPiSyncRuntime`（`scheduling: "concurrent"`）+ `memory.json` 配置、宿主事件、命令与通知 |
+| 跨设备同步 | `createSyncRuntime`、`createSyncEngine`、`createGitSyncBackend`、`renderSyncRound`/`renderSyncStatus` | `createPiSyncRuntime`（`scheduling: "concurrent"`）+ `settings.json` 的 `extensionSettings.pi-memory` 配置、宿主事件、命令与通知 |
 
 ## Windows
 

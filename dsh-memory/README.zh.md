@@ -40,7 +40,7 @@ dsh plugin --profile web add "$PACK_DIR"/*.tgz
     dream: { model: "deepseek-official/deepseek-pro" }        # 只有你敲 /dream 才跑
 ```
 
-键名与 `memory-core` 的 `MemoryConfig`、pi 的 `memory.json` **逐字相同**。缺模型时只关掉拿不到模型的
+键名与 `memory-core` 的 `MemoryConfig`、pi 的 `extensionSettings.pi-memory` 段内字段**逐字相同**。缺模型时只关掉拿不到模型的
 那个模块，`memory_index` 与 `memory` 工具照常可用。`memoryDir` 是 per-harness 配置 —— 在 pi 里覆盖了，
 这里也要覆盖成同一个值。
 
@@ -96,7 +96,7 @@ dsh plugin --profile web add "$PACK_DIR"/*.tgz
 - extract 的 prompt 里没有 AGENTS.md 块（dsh 那边是不透明文本，切不出来）。
 - 索引不冻结：dsh 每一步都重新装配 system prompt，索引是一份异步刷新的快照。同步会在一次会话的
   **第一次**快照刷新**之前**跑完，所以启动拉取的结果在第一份 `memory_index` 里就看得见。
-- 同步配置写在 cordis 行 config 里（这一侧没有 `memory.json`），且没有退出兜底推送（见上）。
+- 同步配置写在 cordis 行 config 里（这一侧没有 JSON 扩展配置文件），且没有退出兜底推送（见上）。
 
 完整语义见[跨设备同步](https://github.com/yandy/simple-memory/blob/main/docs/reference/dsh-memory.zh.md#跨设备同步)。
 

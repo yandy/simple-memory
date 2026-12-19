@@ -4,51 +4,57 @@
 
 ## 配置
 
-在 agent 目录（`~/.pi/agent/memory.json`）或项目 `.pi/` 目录（仅在项目被信任时）创建 `memory.json`：
+配置写在 pi 的 `settings.json` 中：全局文件是 `~/.pi/agent/settings.json`，项目文件是 `<cwd>/.pi/settings.json`（仅在项目受信任时读取）。pi 会把两层 settings 深合并，项目配置覆盖全局配置。记忆配置统一放在 `extensionSettings.pi-memory` 段：
 
 ```json
 {
-  "memoryDir": "~/project-memories",
-  "memIndexMaxLines": 200,
-  "memIndexMaxBytes": 25600,
-  "memIndexInjectMaxLines": 50,
-  "memIndexInjectMaxBytes": 16384,
-  "lock": { "timeoutMs": 5000, "snapshotKeep": 5 },
-  "defaults": { "model": "provider/model-id", "sessionPersistence": { "enabled": false } },
-  "dream": { "nudgeAfterSessions": 5, "nudgeAfterHours": 24, "thinkLevel": "high" },
-  "deepDream": {
-    "model": "provider/model-id",
-    "thinkLevel": "high",
-    "maxCorpusBytes": 2097152,
-    "sessionPersistence": { "enabled": false }
-  },
-  "sessionSearch": { "maxSessions": 10, "maxMatches": 5 },
-  "autoSurfacing": {
-    "enabled": true,
-    "thinkLevel": "off",
-    "maxFiles": 3,
-    "maxEntryBytes": 3072,
-    "maxInjectionBytes": 10240
-  },
-  "extractMemories": {
-    "enabled": false,
-    "thinkLevel": "high",
-    "maxContextTokens": 2000,
-    "maxToolResultChars": 500,
-    "maxAssistantChars": 2000
-  },
-  "sync": {
-    "enabled": true,
-    "remote": "",
-    "branch": "main",
-    "pullOnStart": true,
-    "pushOnWrite": true,
-    "pushDebounceMs": 5000,
-    "autoTimeoutMs": 5000,
-    "timeoutMs": 20000
+  "extensionSettings": {
+    "pi-memory": {
+      "memoryDir": "~/project-memories",
+      "memIndexMaxLines": 200,
+      "memIndexMaxBytes": 25600,
+      "memIndexInjectMaxLines": 50,
+      "memIndexInjectMaxBytes": 16384,
+      "lock": { "timeoutMs": 5000, "snapshotKeep": 5 },
+      "defaults": { "model": "provider/model-id", "sessionPersistence": { "enabled": false } },
+      "dream": { "nudgeAfterSessions": 5, "nudgeAfterHours": 24, "thinkLevel": "high" },
+      "deepDream": {
+        "model": "provider/model-id",
+        "thinkLevel": "high",
+        "maxCorpusBytes": 2097152,
+        "sessionPersistence": { "enabled": false }
+      },
+      "sessionSearch": { "maxSessions": 10, "maxMatches": 5 },
+      "autoSurfacing": {
+        "enabled": true,
+        "thinkLevel": "off",
+        "maxFiles": 3,
+        "maxEntryBytes": 3072,
+        "maxInjectionBytes": 10240
+      },
+      "extractMemories": {
+        "enabled": false,
+        "thinkLevel": "high",
+        "maxContextTokens": 2000,
+        "maxToolResultChars": 500,
+        "maxAssistantChars": 2000
+      },
+      "sync": {
+        "enabled": true,
+        "remote": "",
+        "branch": "main",
+        "pullOnStart": true,
+        "pushOnWrite": true,
+        "pushDebounceMs": 5000,
+        "autoTimeoutMs": 5000,
+        "timeoutMs": 20000
+      }
+    }
   }
 }
 ```
+
+下表中的键都是 `extensionSettings.pi-memory` 内的顶层键。
 
 > 每个 `model` 值都必须能在你的 registry 里解析 —— 没有默认值。缺失或解析不出的模型会让 `session_start` 报配置错误并且什么都不初始化（`deepDream` 是唯一的例外：它只在 `/deep-dream` 运行时校验）。详见[模型配置](#模型配置)。
 
@@ -102,7 +108,7 @@ headless 会话默认落在 `<项目记忆目录>/sessions/` —— 在项目记
 
 ### 禁用本扩展
 
-pi-memory 没有自己的包级开关 —— `memory.json` 里的顶层 `enabled` 键会被忽略。禁用它与其他 pi package 一样，靠「不加载这个扩展」：
+pi-memory 没有自己的包级开关 —— `extensionSettings.pi-memory` 里的顶层 `enabled` 键会被忽略。禁用它与其他 pi package 一样，靠「不加载这个扩展」：
 
 只在本项目禁用（项目根目录的 `.pi/settings.json`，仅在项目被信任后读取）：
 
@@ -116,19 +122,27 @@ pi-memory 没有自己的包级开关 —— `memory.json` 里的顶层 `enabled
 
 pi-memory 可以把一个项目的记忆 entry 复制到**一个 git 远端**，同一仓库在另一台机器上打开时落到同一批记忆上。同步**默认启用**；在 git 项目中尚未配置或初始化远端时，启动会报一条非致命的同步配置错误，不访问远端，其余记忆功能照常。非 git 项目只报一条不支持该环境的预告，不叠加 remote 未配置错误。
 
-不需要同步时，在 `memory.json` 里显式关闭：
+不需要同步时，在 `extensionSettings.pi-memory` 里显式关闭：
 
 ```json
-{ "sync": { "enabled": false } }
+{
+  "extensionSettings": {
+    "pi-memory": { "sync": { "enabled": false } }
+  }
+}
 ```
 
 ### 配置即初始化：没有 `/memory sync init`
 
 1. 远端仓库由你自己准备（**空仓库可以**），并确保 pi 运行环境里的 `git` 能非交互地 `clone` / `push` 它 —— SSH key、credential helper、URL 里的 token，用你现有那套即可。pi-memory 自己**不保存任何凭据**、也从不提示输入；它只调用 `PATH` 上的 `git`。预期默认使用**私有**远端：仓库与访问权限都由你自己开通。
-2. 在 `memory.json` 里指向它：
+2. 在 `extensionSettings.pi-memory` 里指向它：
 
 ```json
-{ "sync": { "remote": "git@github.com:you/simple-memory.git" } }
+{
+  "extensionSettings": {
+    "pi-memory": { "sync": { "remote": "git@github.com:you/simple-memory.git" } }
+  }
+}
 ```
 
 3. 启动一个会话。带这份配置的第一次 `session_start` 会**自动初始化**：先 clone 到唯一 staging，完成后原子发布为 `<memoryDir>/.sync/repo`，再写出这个项目的首份基线。初始化与换 origin 经有界根锁串行；失败/abort 只清自己的 staging，绝不删除另一进程已经发布的 clone。这里刻意**没有 `/memory sync init`** 命令 —— 它第一次执行可能是一次慢 clone，而「敲了却没生效」又多一个要排查的状态（URL 写错？远端连不上？），并不比改一行配置省事。
@@ -206,7 +220,7 @@ session_shutdown
 - **注入原语**：backend、engine 与首份基线的 `writeManifest` 都从 core 公开出口传入，所以接线测试里的
   包装工厂继续命中真实实现。
 - **文案与展示**：漂移指引只指向 `/memory sync remote`；未初始化时换远端的另一条指引才指向
-  `memory.json` 里的 `sync.remote`。报告尾部那行「索引只在本会话内冻结」，以及 `pi-memory sync notice:` /
+  `settings.json (extensionSettings.pi-memory)` 里的 `sync.remote`。报告尾部那行「索引只在本会话内冻结」，以及 `pi-memory sync notice:` /
   `pi-memory sync error:` 的前缀与 notice/error 级别也留在 pi。
 - **宿主生命周期**：`session_start` 中 await `startup()` 且排在索引值选定之前、`session_shutdown` 的
   `flush()` 与有界等待、`dispose()` 只收摊；命令解析与确认、错误/预告账本也都在这一侧。
@@ -229,8 +243,8 @@ session_shutdown
 - 每份 v2 manifest 还绑定 `sha256(实际 origin)` 与 `branch`，不存可能带凭据的原始 URL。另一个进程晚写的旧 manifest 因此会在新传输端被忽略 —— 对**所有项目**都成立，不只是正在换远端的这个。旧发布也带着 fetch 时的 origin，若与当前 origin 不同，在写入新远端之前就会被拒绝。
 - 因为基线为空，对新远端的第一轮可能看到同一条记忆两侧内容不同。**两份都保留**：`modified` 较新的那份留在原路径（时间相同则比内容 hash），另一份变成一条正常 entry，`name` 加上 ` (冲突 <date> <sha6>)` 后缀。后缀只由内容派生，所以两台设备各自解同一次冲突会写出**同一个**文件、收敛成一份，不会越同步越多；后续由 `/dream` 合并重复。
 - 若新 origin 是空仓库，第一次发布会从暂存 clone 当前的 HEAD 起步，因此新远端可能收到既有的**整个记忆根历史，包括其他项目**，而不只是当前项目的最新文件。把「换成空 origin」理解为整根历史迁移，执行前先检查目标仓库。
-- `memory.json` **绝不会被改写**（这一层没有配置写入能力）—— 通知里会明说。想让新地址成为下次启动的配置默认值，请自己改文件。
-- 首次初始化之前没有 origin 可改：它会告诉你改 `memory.json` 里的 `sync.remote`。
+- `settings.json` **绝不会被 pi-memory 改写**（这一层没有配置写入能力）—— 通知里会明说。想让新地址成为下次启动的配置默认值，请自己改 `extensionSettings.pi-memory.sync.remote`。
+- 首次初始化之前没有 origin 可改：它会告诉你修改 `extensionSettings.pi-memory.sync.remote`。
 
 ### 验证状态
 
@@ -252,10 +266,10 @@ session_shutdown
 
 `session_start` 会把每个必需模型拿到注册表里解析；只要有缺失或解析不出的，就**不初始化任何东西**：弹一条 error 通知 `pi-memory config error:` + 每个问题一行 `- <error>`，`/memory` 则报 `Memory: misconfigured` + `Dir: not initialized` + 同样的行。两条错误文案：
 
-- `no model for <task> — set "<task>.model" or "defaults.model" in memory.json`
+- `no model for <task> — set "<task>.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)`
 - `model "<value>" for <task> is not resolvable (unknown id or missing credentials)`
 
-改好 `memory.json` 后重启会话 —— 配置在启动时只读一次。headless / print 会话里配置错误是静默的（不会弹任何通知），所以要在交互式会话里用 `/memory` 确认。
+改好 `extensionSettings.pi-memory` 后重启会话 —— 配置在启动时只读一次。headless / print 会话里配置错误是静默的（不会弹任何通知），所以要在交互式会话里用 `/memory` 确认。
 
 解析用的是会话的模型注册表，但 headless 子会话跑在 pi-memory 自建的 runtime 里：`models.json` 里的 provider、以及另一个扩展用 `pi.registerProvider()` **运行时注册**的 provider 都能用。搬不过去的是运行时注册的**虚拟模型** —— 那种模型启动时能解析、执行时给一条显式错误（`… resolves in the host registry but not in a headless runtime`）。用到虚拟模型的话，请在 `models.json` 里配置物理 provider。
 
@@ -302,7 +316,7 @@ pi 用有序的 sections 构建 system prompt，只对**值发生变化**的 sec
 
 ### 自动提取
 
-> **默认关闭。** 先在 `memory.json` 里设 `"extractMemories": { "enabled": true }`（配置只在 `session_start` 读一次，改动需重启会话），并确保 `extractMemories.model` 或 `defaults.model` 可解析。
+> **默认关闭。** 先在 `extensionSettings.pi-memory` 里设 `"extractMemories": { "enabled": true }`（配置只在 `session_start` 读一次，改动需重启会话），并确保 `extractMemories.model` 或 `defaults.model` 可解析。
 
 extract 拿到的是结构化渲染，而不是有损的两条消息摘要：
 
@@ -418,7 +432,7 @@ Sync: ready
 1. 先确认记忆层已经初始化，再检查是否已有一次运行：未初始化时直接说明原因；重复调用报 `Deep dream is
    already running.`，不会第二次弹确认框，也不会进入模型校验。
 2. 然后校验 `deepDream` 模型（回退 `defaults.model`）—— 缺失、非字符串、纯空白或解析不出时只让这条命令
-   报错（`Deep dream unavailable — check memory.json:` 加每行一条 `- <error>`），会话启动与其余记忆功能
+   报错（`Deep dream unavailable — check settings.json (extensionSettings.pi-memory):` 加每行一条 `- <error>`），会话启动与其余记忆功能
    不受影响。
 3. 确认框是唯一的隐私披露点：`Analyze all project memories under <memoryDir> with <model>; full entry
    contents are sent to that model; source memories remain read-only`。拒绝、确认框抛错、或确认期间
@@ -494,7 +508,7 @@ pi-memory 在 Windows 上原生可用，不需要 WSL。
 | `/dream` 结束 / 失败 | headless agent 的摘要 / `Dream failed: <message>` |
 | `/deep-dream` 语料超预算 | `Deep dream: the corpus is <bytes> bytes, over the <budget>-byte budget; running in distilled mode — the largest entries will be summarised for analysis`（warning 级） |
 | `/deep-dream` 结束 / 失败 | `Deep dream: … Report: <path>` / `Deep dream failed: <message>` |
-| `/deep-dream` 不可用（模型缺失或解析不出） | `Deep dream unavailable — check memory.json:` + 每行一条 `- <error>` |
+| `/deep-dream` 不可用（模型缺失或解析不出） | `Deep dream unavailable — check settings.json (extensionSettings.pi-memory):` + 每行一条 `- <error>` |
 | `/deep-dream` 记忆层未初始化 | `Memory not initialized.` / `Memory not initialized — <first config error>; run /memory for details` |
 | 同步因环境降级（`sync.enabled` 为真但不是 git 项目） | `pi-memory sync notice:` + `Memory sync v1 only supports git projects; sync is disabled for this session.`（info 级，不是错误） |
 | 启动时或手动命令同步失败 | `pi-memory sync error:` + 每行一条 `- <error>` / `Memory sync pull failed: <reason>` / `Memory sync push failed: …` / `Memory sync remote failed: …` / `Memory sync status failed: …` |

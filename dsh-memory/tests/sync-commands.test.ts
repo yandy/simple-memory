@@ -205,7 +205,7 @@ describe("sync rendering", () => {
 		expect(text).toContain("continuing to use origin");
 	});
 
-	it("renders a failed round reason in the row config vocabulary, not memory.json", () => {
+	it("renders a failed round reason in the row config vocabulary, not pi settings", () => {
 		// core 用装配时注入的 `configSource` 生成这句（dsh 传的是 `DSH_CONFIG_SOURCE`）；
 		// 渲染层原样透传，不再做出口替换。
 		const reason = `the sync backend is not initialized: set "sync.remote" in ${DSH_CONFIG_SOURCE} so the host can initialize it`;
@@ -213,10 +213,10 @@ describe("sync rendering", () => {
 
 		expect(text).toContain("Result: failed");
 		expect(text).toContain('set "sync.remote" in plugin row config so the host can initialize it');
-		expect(text).not.toContain("memory.json");
+		expect(text).not.toContain("settings.json");
 	});
 
-	it("renders status errors in the row config vocabulary, not memory.json", () => {
+	it("renders status errors in the row config vocabulary, not pi settings", () => {
 		const report: SyncStatusReport = {
 			configured: false,
 			initialized: false,
@@ -238,7 +238,7 @@ describe("sync rendering", () => {
 
 		expect(text).toContain("Errors (1):");
 		expect(text).toContain('set "sync.enabled" and "sync.remote" in plugin row config');
-		expect(text).not.toContain("memory.json");
+		expect(text).not.toContain("settings.json");
 	});
 
 	it("appends ready, uninitialized, notice and error state to the normal memory status", async () => {
@@ -324,14 +324,14 @@ describe("/memory sync commands", () => {
 		expect(result.text).toContain("plugin row config was not modified");
 	});
 
-	it("reports disabled sync and malformed usage against the row config, not memory.json", async () => {
+	it("reports disabled sync and malformed usage against the row config, not pi settings", async () => {
 		const cfg = config({ enabled: false, remote: "" });
 		const { command } = commandFor(memoryRuntime(cfg), session(null));
 
 		const disabled = await invoke(command, "sync pull");
 		expect(disabled.kind).toBe("error");
 		expect(disabled.text).toContain("plugin row config");
-		expect(disabled.text).not.toContain("memory.json");
+		expect(disabled.text).not.toContain("settings.json");
 
 		const usage = await invoke(command, "sync unknown");
 		expect(usage.kind).toBe("error");
