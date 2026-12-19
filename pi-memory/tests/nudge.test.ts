@@ -48,7 +48,7 @@ describe("readDreamMeta", () => {
 
 // 默认值住在 pi（core 的 `DEFAULT_CONFIG.dream` 不再有这两个键）：5 / 24 是用户契约，值原样搬。
 describe("PI_HOST_DEFAULTS", () => {
-	it("keeps the 5 / 24 defaults when memory.json says nothing", () => {
+	it("keeps the 5 / 24 defaults when the config says nothing", () => {
 		expect(PI_HOST_DEFAULTS).toEqual({ nudgeAfterSessions: 5, nudgeAfterHours: 24 });
 	});
 });

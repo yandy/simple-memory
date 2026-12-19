@@ -742,12 +742,12 @@ export default function (pi: ExtensionAPI) {
 		const sessionManager = ctx.sessionManager;
 		const modelRegistry = ctx.modelRegistry;
 		const startupHeadless = headlessFor(modelRegistry);
-		// `loadConfig` 抛错（`getAgentDir` / `isProjectTrusted` 属宿主契约）与初始化失败同一处理：
+		// `pi.getSettings()` / `loadConfig` 抛错属宿主契约之外的异常，与初始化失败同一处理：
 		// 转成配置错误态，不把裸 reject 冒给宿主（spec §2.4）。用局部变量承接是为了让后面的收窄
 		// 不受 `config` 这个工厂作用域 let 影响。（nudge 块仍可能抛错，属既有暴露面，不在本次范围。）
 		let loaded: LoadedConfig;
 		try {
-			loaded = await loadConfig(ctx);
+			loaded = await loadConfig(pi.getSettings());
 		} catch (e) {
 			if (generation !== sessionGeneration) return;
 			failConfig([`Failed to load memory config: ${e instanceof Error ? e.message : String(e)}`], syncUi);

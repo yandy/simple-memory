@@ -55,7 +55,7 @@ describe.skipIf(!GIT)("index wiring — sync write triggers", { timeout: 60_000 
 	}
 
 	async function seedRemoteEntry(remote: string): Promise<void> {
-		const { config } = await loadConfig({ cwd: s.cwd, isProjectTrusted: () => true });
+		const { config } = await loadConfig(s.getSettings());
 		const memoryDir = join(s.cwd, "seed-memory-root");
 		const projectDir = join(memoryDir, "seed-project");
 		await mkdir(projectDir, { recursive: true });
