@@ -213,7 +213,7 @@ describe("sync rendering", () => {
 
 		expect(text).toContain("Result: failed");
 		expect(text).toContain('set "sync.remote" in plugin row config so the host can initialize it');
-		expect(text).not.toContain("settings.json");
+		expect(text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 	});
 
 	it("renders status errors in the row config vocabulary, not pi settings", () => {
@@ -238,7 +238,7 @@ describe("sync rendering", () => {
 
 		expect(text).toContain("Errors (1):");
 		expect(text).toContain('set "sync.enabled" and "sync.remote" in plugin row config');
-		expect(text).not.toContain("settings.json");
+		expect(text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 	});
 
 	it("appends ready, uninitialized, notice and error state to the normal memory status", async () => {
@@ -331,7 +331,7 @@ describe("/memory sync commands", () => {
 		const disabled = await invoke(command, "sync pull");
 		expect(disabled.kind).toBe("error");
 		expect(disabled.text).toContain("plugin row config");
-		expect(disabled.text).not.toContain("settings.json");
+		expect(disabled.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 
 		const usage = await invoke(command, "sync unknown");
 		expect(usage.kind).toBe("error");

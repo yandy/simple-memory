@@ -40,6 +40,7 @@ import {
 	type MemoryConfig,
 	modelConfigErrors,
 	pathConfigErrors,
+	PI_SETTINGS_FILE,
 } from "./src/config";
 import { detectMemoryRootMoveHint } from "./src/data-root-hint";
 import { createPiTranscript } from "./src/host-transcript";
@@ -724,7 +725,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (event, ctx) => {
 		const generation = ++sessionGeneration;
 		// 复位必须在**任何可能抛错的调用之前**跑完：冷启动与配置错误会话都要有干净的一次失败通知
-		// 配额、干净的错误态，以及**清空的运行时**。loadConfig（里面的 getAgentDir）与下面的
+		// 配额、干净的错误态，以及**清空的运行时**。pi.getSettings() / loadConfig 与下面的
 		// modelConfigErrors（宿主给的 registry 可能既没有 getAvailable 也没有 getAll）都属于宿主契约
 		// 之外的部分：它们一旦抛出而复位还没跑，上一 session 的 store / memoryDir 就会留在**已经注册**
 		// 的 `memory` 工具背后 —— 项目 B 的 agent 能写进项目 A 的目录（Plan C ledger R51）。
@@ -1124,8 +1125,7 @@ export default function (pi: ExtensionAPI) {
 		);
 	});
 
-	const SYNC_USAGE =
-		'Usage: /memory sync [status] | pull | push | remote <url> | unlock. Initialization is automatic; set "sync.enabled" and "sync.remote" in settings.json (extensionSettings.pi-memory).';
+	const SYNC_USAGE = `Usage: /memory sync [status] | pull | push | remote <url> | unlock. Initialization is automatic; set "sync.enabled" and "sync.remote" in ${PI_CONFIG_SOURCE}.`;
 
 	function showSyncConfigError(ui: ExtensionUIContext): boolean {
 		if (!configError) return false;
@@ -1141,7 +1141,7 @@ export default function (pi: ExtensionAPI) {
 			ui,
 			reason
 				? `Memory sync unavailable:\n${reason}`
-				: 'Memory sync unavailable: sync is not enabled; set "sync.enabled" and "sync.remote" in settings.json (extensionSettings.pi-memory).',
+				: `Memory sync unavailable: sync is not enabled; set "sync.enabled" and "sync.remote" in ${PI_CONFIG_SOURCE}.`,
 			"info",
 		);
 	}
@@ -1169,7 +1169,7 @@ export default function (pi: ExtensionAPI) {
 			if (!status.value.initialized) {
 				notifySync(
 					ui,
-					'Memory sync is not initialized: set "sync.remote" in settings.json (extensionSettings.pi-memory); initialization runs at session start, or use /memory sync pull to retry.',
+					`Memory sync is not initialized: set "sync.remote" in ${PI_CONFIG_SOURCE}; initialization runs at session start, or use /memory sync pull to retry.`,
 					"info",
 				);
 				return;
@@ -1255,7 +1255,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			notifySync(
 				ui,
-				`Memory sync remote: ${syncErrorMessage(remote)}\nOrigin changed and this project's baseline was reset; settings.json was not modified.`,
+				`Memory sync remote: ${syncErrorMessage(remote)}\nOrigin changed and this project's baseline was reset; ${PI_SETTINGS_FILE} was not modified.`,
 				"info",
 			);
 		} catch (error) {

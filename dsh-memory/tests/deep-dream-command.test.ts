@@ -242,7 +242,7 @@ describe("/deep-dream — 发起前的门禁", () => {
 
 		expect(result.kind).toBe("error");
 		expect(result.text).toContain("deepDream.model");
-		expect(result.text).not.toContain("settings.json");
+		expect(result.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(rig.requests).toEqual([]);
 	});
 
@@ -254,7 +254,7 @@ describe("/deep-dream — 发起前的门禁", () => {
 
 		expect(result.kind).toBe("error");
 		expect(result.text).toContain("<provider>/<model>");
-		expect(result.text).not.toContain("settings.json");
+		expect(result.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(rig.requests).toEqual([]);
 	});
 });

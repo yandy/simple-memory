@@ -351,6 +351,8 @@ export interface SessionSetup {
 	writeConfig(patch?: Record<string, unknown>): Promise<void>;
 	/** 当前完整的有效 settings（形状与 `pi.getSettings()` 相同）。 */
 	getSettings(): Record<string, unknown>;
+	/** 替换 fake `pi.getSettings()` 的实现，例如注入抛错路径。 */
+	setSettingsProvider(provider: () => unknown): void;
 	uiCtx(over?: Record<string, unknown>): any;
 	cleanup(): Promise<void>;
 }
@@ -442,8 +444,12 @@ export async function setupSession(opts: SetupSessionOptions = {}): Promise<Sess
 		cwd,
 		writeConfig,
 		getSettings: () => currentSettings,
+		setSettingsProvider: (provider) => {
+			config.settingsDispatch.current = provider;
+		},
 		uiCtx: (over: Record<string, unknown> = {}) => uiCtx({ cwd, ...over }),
 		cleanup: async () => {
+			config.settingsDispatch.current = null;
 			vi.unstubAllEnvs();
 			await rm(cwd, { recursive: true, force: true });
 		},

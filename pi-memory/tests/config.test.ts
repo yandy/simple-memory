@@ -65,7 +65,12 @@ describe("loadConfig", () => {
 			{ settings: settingsWith([]) },
 			{ settings: settingsWith("x") },
 			{ settings: { extensionSettings: null } },
+			{ settings: { extensionSettings: [] } },
+			{ settings: { extensionSettings: "x" } },
 			{ settings: null },
+			{ settings: [] },
+			{ settings: "x" },
+			{ settings: undefined },
 		])("falls back to defaults for a malformed extension value: $settings", async ({ settings }) => {
 			const loaded = await loadConfig(settings);
 			expect(loaded.config.memIndexMaxLines).toBe(200);

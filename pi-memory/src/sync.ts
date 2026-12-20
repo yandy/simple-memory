@@ -12,7 +12,7 @@ import {
 	syncErrorMessage,
 	writeManifest,
 } from "@yandy0725/memory-core";
-import { PI_EXTENSION_SETTINGS_KEY, type MemoryConfig } from "./config";
+import { PI_EXTENSION_SETTINGS_KEY, PI_SETTINGS_FILE, type MemoryConfig } from "./config";
 
 /**
  * pi 的同步适配层：**只有宿主文案与出口包装**。
@@ -33,7 +33,7 @@ const ORIGIN_DRIFT_MESSAGE =
 	'sync.remote differs from the initialized origin; continuing to use origin (use "/memory sync remote <url>" to change it)';
 
 /** 错误文案里点名的配置来源：pi 的 settings 文件与本扩展段（core 不内置这些名字）。 */
-export const PI_CONFIG_SOURCE = `settings.json (extensionSettings.${PI_EXTENSION_SETTINGS_KEY})`;
+export const PI_CONFIG_SOURCE = `${PI_SETTINGS_FILE} (extensionSettings.${PI_EXTENSION_SETTINGS_KEY})`;
 
 /** 尚未初始化却请求换远端：指引用户修改 pi 的扩展配置段。 */
 const UNINITIALIZED_REMOTE_CHANGE = `sync is not initialized: set "sync.remote" in ${PI_CONFIG_SOURCE} instead`;

@@ -28,6 +28,9 @@ export {
 	syncConfigErrors,
 } from "@yandy0725/memory-core";
 
+/** pi 的配置文件名；用户可见文案需要点名文件时使用。 */
+export const PI_SETTINGS_FILE = "settings.json";
+
 /** pi settings 中本扩展的顶层段名：`extensionSettings["pi-memory"]`。 */
 export const PI_EXTENSION_SETTINGS_KEY = "pi-memory";
 

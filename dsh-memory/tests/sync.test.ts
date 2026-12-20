@@ -206,7 +206,7 @@ describe.skipIf(!GIT)("dsh sync runtime", { timeout: 60_000 }, () => {
 		expect(invalid.runtime).toBeNull();
 		expect(invalid.errors.join("\n")).toContain('"sync.remote" is empty');
 		expect(invalid.errors.join("\n")).toContain("plugin row config");
-		expect(invalid.errors.join("\n")).not.toContain("settings.json");
+		expect(invalid.errors.join("\n")).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(await exists(syncRootPath(resolve(dir, "memory-root")))).toBe(false);
 	});
 
