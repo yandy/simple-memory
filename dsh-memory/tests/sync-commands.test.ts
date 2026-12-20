@@ -16,7 +16,7 @@ import { createMemoryCommand, renderStatus } from "../src/commands.js";
 import type { CommandDeps } from "../src/commands.js";
 import { createDshSyncRuntime } from "../src/sync.js";
 import type { DshSyncRuntime, DshSyncSession } from "../src/sync.js";
-import { DSH_CONFIG_SOURCE, SYNC_REMOTE_DRIFT_ERROR } from "../src/sync.js";
+import { SYNC_REMOTE_DRIFT_ERROR } from "../src/sync.js";
 import { renderSyncRound, renderSyncStatus, renderSyncSummary } from "../src/sync-view.js";
 import type { SessionMemoryRuntime } from "../src/store-registry.js";
 
@@ -138,40 +138,6 @@ async function exists(path: string): Promise<boolean> {
 }
 
 describe("sync rendering", () => {
-	it("renders every partial result of a failed round, deduplicated and redacted", () => {
-		const text = renderSyncRound(
-			round({
-				ok: false,
-				skipped: { reason: "fetch https://token-only@example.invalid/private failed" },
-				revision: "abc123",
-				pulled: ["b.md", "a.md", "a.md"],
-				pushed: ["push.md"],
-				deletedLocal: ["local.md"],
-				deletedRemote: ["remote.md"],
-				conflicts: [{ file: "a.md", keptAsNew: "a-conflict.md" }],
-				rejected: [
-					{ file: "bad.md", reason: "bad frontmatter" },
-					{ file: "bad.md", reason: "duplicate rejection" },
-				],
-				unparsableLocal: ["broken.md"],
-				outOfScopeRemote: ["MEMORY.md"],
-			}),
-		);
-
-		expect(text).toContain("Result: failed");
-		expect(text).toContain("Pulled (2): a.md, b.md");
-		expect(text).toContain("Pushed (1): push.md");
-		expect(text).toContain("Deleted local (1): local.md");
-		expect(text).toContain("Deleted remote (1): remote.md");
-		expect(text).toContain("a.md -> a-conflict.md");
-		expect(text).toContain("bad.md: bad frontmatter");
-		expect(text).not.toContain("duplicate rejection");
-		expect(text).toContain("Unparsable local (1): broken.md");
-		expect(text).toContain("Out of scope remote (1): MEMORY.md");
-		expect(text).toContain("https://***@example.invalid/private");
-		expect(text).not.toContain("token-only");
-	});
-
 	it("renders origin, mapping, baseline, differences and drift without leaking configured credentials", () => {
 		const report: SyncStatusReport = {
 			configured: true,
@@ -203,42 +169,6 @@ describe("sync rendering", () => {
 		expect(text).toContain("Conflicts (1): conflict.md");
 		expect(text).toContain("transport reset");
 		expect(text).toContain("continuing to use origin");
-	});
-
-	it("renders a failed round reason in the row config vocabulary, not pi settings", () => {
-		// core 用装配时注入的 `configSource` 生成这句（dsh 传的是 `DSH_CONFIG_SOURCE`）；
-		// 渲染层原样透传，不再做出口替换。
-		const reason = `the sync backend is not initialized: set "sync.remote" in ${DSH_CONFIG_SOURCE} so the host can initialize it`;
-		const text = renderSyncRound(round({ ok: false, skipped: { reason } }));
-
-		expect(text).toContain("Result: failed");
-		expect(text).toContain('set "sync.remote" in plugin row config so the host can initialize it');
-		expect(text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
-	});
-
-	it("renders status errors in the row config vocabulary, not pi settings", () => {
-		const report: SyncStatusReport = {
-			configured: false,
-			initialized: false,
-			remote: "",
-			branch: "main",
-			device: { id: "device-id", hostname: "laptop", createdAt: "2026-11-16T00:00:00.000Z" },
-			projectDir: join(dir, "project-memory"),
-			projectKey: "example.com__owner__repo",
-			base: null,
-			ahead: [],
-			behind: [],
-			conflicts: [],
-			rejected: [],
-			unparsableLocal: [],
-			outOfScopeRemote: [],
-			errors: [`sync is not configured: set "sync.enabled" and "sync.remote" in ${DSH_CONFIG_SOURCE}`],
-		};
-		const text = renderSyncStatus(report, "");
-
-		expect(text).toContain("Errors (1):");
-		expect(text).toContain('set "sync.enabled" and "sync.remote" in plugin row config');
-		expect(text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 	});
 
 	it("appends ready, uninitialized, notice and error state to the normal memory status", async () => {

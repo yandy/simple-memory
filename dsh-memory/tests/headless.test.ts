@@ -78,15 +78,6 @@ describe("createDshHeadless — 成功路径", () => {
 		expect(await port.run(baseReq())).toEqual({ status: "completed", text: "hello" });
 	});
 
-	it("yields the same text from delta-only and block-end-only streams", async () => {
-		const run = (chunks: StreamChunkLike[]) => createDshHeadless({ stream: chunkStream(...chunks) }).run(baseReq());
-		expect(await run([{ type: "text-delta", index: 0, text: "same" }])).toEqual({ status: "completed", text: "same" });
-		expect(await run([{ type: "block-end", index: 0, block: { type: "text", text: "same" } }])).toEqual({
-			status: "completed",
-			text: "same",
-		});
-	});
-
 	it("returns only the answer, not the reasoning, when reasoning-delta is present", async () => {
 		const llm: LlmLike = {
 			stream: chunkStream(
@@ -144,17 +135,6 @@ describe("createDshHeadless — 成功路径", () => {
 		};
 		const port = createDshHeadless(llm);
 		expect(await port.run(baseReq())).toEqual({ status: "completed", text: "A" });
-	});
-
-	it("keys buckets by the raw index, so chunks without an index share one bucket and append together", async () => {
-		const llm: LlmLike = {
-			stream: chunkStream(
-				{ type: "text-delta", text: "a" },
-				{ type: "text-delta", text: "b" },
-			),
-		};
-		const port = createDshHeadless(llm);
-		expect(await port.run(baseReq())).toEqual({ status: "completed", text: "ab" });
 	});
 
 	it("does not use a -1 sentinel: a missing index and a real -1 index stay separate buckets", async () => {

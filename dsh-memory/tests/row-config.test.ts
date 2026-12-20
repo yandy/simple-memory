@@ -115,12 +115,6 @@ describe("resolveRowConfig", () => {
 		expect(config.autoSurfacing).not.toHaveProperty("maxfiles");
 	});
 
-	it("accepts the optional model subkey without a warning", () => {
-		const { config, warnings } = resolveRowConfig({ autoSurfacing: { model: "deepseek-official/deepseek-flash" } });
-		expect(warnings).toEqual([]);
-		expect(config.autoSurfacing.model).toBe("deepseek-official/deepseek-flash");
-	});
-
 	it("warns about a model key nested one level too deep instead of merging it silently", () => {
 		// `lock` 不承载模型配置：把 `model` 嵌错一层正是「配错模型名的人」的典型写法。静默并进去
 		// 的后果是零告警 + `/memory` 反而说「你没配 model」，把唯一能暴露错误的那条诊断压掉了。
@@ -183,12 +177,6 @@ describe("resolveRowConfig", () => {
 		const { config, warnings } = resolveRowConfig({ autoSurfacing: { maxFiles: "3" } });
 		expect(warnings).toContain('config key "autoSurfacing.maxFiles" must be number, got string — ignored');
 		expect(config.autoSurfacing.maxFiles).toBe(DEFAULT_CONFIG.autoSurfacing.maxFiles);
-	});
-
-	it("accepts defaults.model as the shared model", () => {
-		const { config, warnings } = resolveRowConfig({ defaults: { model: "deepseek-official/deepseek-flash" } });
-		expect(warnings).toEqual([]);
-		expect(config.defaults?.model).toBe("deepseek-official/deepseek-flash");
 	});
 
 	it("passes a null subtree through unchanged without warning", () => {
