@@ -38,8 +38,8 @@ export function foldFileName(name: string, platform: NodeJS.Platform = process.p
  * 两个方向共用的**形状**判据：单层（不含路径分隔符）、`.md` 结尾、不是索引文件本身、
  * 不以 `.` 开头（`.lock`、`.backups`、以及用户自己藏的临时文件都不是记忆）。
  *
- * 它刻意不导出：外面只该看见两个带方向的谓词，一个没有方向的「是不是条目名」正是
- * 曾经让读口径与写口径互相串味的那个形状（见下）。
+ * 它刻意不导出：外面只该看见两个带方向的谓词；无方向的「是不是条目名」谓词容易让
+ * 读口径与写口径互相串味。
  */
 function isEntryFileNameShape(name: string): boolean {
 	if (!name.endsWith(ENTRY_EXT)) return false;

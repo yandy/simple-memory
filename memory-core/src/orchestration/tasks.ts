@@ -7,10 +7,8 @@ import type { MemoryTask } from "./task.js";
 /**
  * 任务注册表：描述符的唯一声明处。
  *
- * 这一层单独成文件是为了让依赖方向单向：`tasks.ts → 描述符 → task.ts`。注册表原本住在 `task.ts`
- * 里，而描述符要从 `task.ts` 拿 `runTask` / `MemoryTask`，于是构成模块环 —— 当时只靠「没人
- * 在模块求值时读 `runTask`」才没炸（TDZ 侥幸）。把注册表挪出来后环消失，描述符里出现顶层
- * 使用也不会在 import 时崩。
+ * 这一层单独成文件是为了让依赖方向单向：`tasks.ts → 描述符 → task.ts`。注册表与 `runTask`
+ * 放在同一模块会形成环，描述符的顶层使用可能在初始化前读到未绑定的值；拆开后该环消失。
  *
  * `satisfies Record<OrchestratedModelTask, MemoryTask<any, any>>` 让注册表**可证明完整**：漏一个
  * 描述符、或键名写错，这里直接编译报错，而不是等调用方在运行时撞 `TASKS.dream === undefined`。

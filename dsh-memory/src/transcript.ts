@@ -7,7 +7,7 @@ import type { SessionEventLike } from "./agent-session.js";
  * 为什么入参是事件而不是「消息」：dsh 的对话不是一份可枚举的消息数组，而是 `Session` 的
  * append-only 事件日志（`user/message` / `assistant/message` / `tool/call` / `tool/result`…）。
  * 模型可见的「消息」是日志的一个投影，投影本身要 `sessionQuery` 的服务与落盘 —— 而
- * `sessionPersistence.enabled: false` 在 dsh 上不可兑现（设计稿 §4.3）。所以本端口直接读日志，
+ * `sessionPersistence.enabled: false` 在 dsh 上不可兑现。所以本端口直接读日志，
  * 与宿主的 `dsh-headless` 参考实现同一条路。
  *
  * core 只把 `messages` 当 `unknown[]` 转手给本端口，所以「事件 vs 消息」的差别被这个接缝完全吃掉；

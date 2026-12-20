@@ -142,7 +142,7 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 	const zeroToolHeadless = createDshHeadless(llm);
 	/**
 	 * 宿主 agent 注册表的结构化接缝。extract / dream 的子会话由它创建（`ctx.agents.create`）：
-	 * 这是 dsh 里唯一能拿到「带工具循环的会话」的公开入口（设计稿 §4.1）。
+	 * 这是 dsh 里唯一能拿到「带工具循环的会话」的公开入口。
 	 */
 	/**
 	 * `agents` 服务：子会话的唯一创建入口。

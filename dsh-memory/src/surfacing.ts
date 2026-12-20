@@ -37,7 +37,7 @@ const USER_PROMPT_MAX_CHARS = 4000;
  *    收进新的真人输入（steering / 排队 follow-up），那种情况下这条召回属于**前一条** prompt，
  *    第 1 道闸是哑的（turn 没变），只有按 prompt 校验才能把结果扣在正确的输入上。
  *
- * 另外还有两道**同步门**（spec Finding 1）：侧查询在飞时主 agent 可能在同轮用 `memory` 工具改 store
+ * 另外还有两道**同步门**：侧查询在飞时主 agent 可能在同轮用 `memory` 工具改 store
  * （`remove` / `replace`）或读到其中某个文件的正文（`search`）。两种情况下这份 recall 都已经过时，
  * 消费前比对 `store.generation`（写入代数）与去重集合交集，任何一项变化就整份作废。
  *

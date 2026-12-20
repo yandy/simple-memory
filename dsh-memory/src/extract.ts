@@ -18,7 +18,7 @@ import { isRootAgent } from "./store-registry.js";
  * 拖慢到「抽取跑完」。所以这里是 fire-and-forget（与 pi 的 `agent_end` 同一条做法），两条链
  * 都自己兜住错误，绝不产生 unhandled rejection。
  *
- * `enabled` 在这里判：它是**触发点决策**（设计稿 §6.5 明确允许适配层读它），core 只在该跑的
+ * `enabled` 在这里判：它是**触发点决策**，适配层可以决定是否发起提取；core 只在该跑的
  * 时候才该收到调用。
  */
 
