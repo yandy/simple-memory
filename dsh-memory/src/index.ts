@@ -161,7 +161,7 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 	/**
 	 * 按会话运行时现造的端口。**为什么不是全局一个**：`memory` 工具必须绑到**这条会话**的
 	 * store / config / cwd 上（子会话自己拿不到运行时的写入通道），而 `run(req)` 的签名里没有
-	 * sessionId。所以端口在调用点按 `rt` 生成 —— 与 pi 的 `headlessFor(ctx)` 同款做法。
+	 * sessionId。所以端口在调用点按 `rt` 生成，确保每次调用都使用当前会话的运行时。
 	 *
 	 * 零工具的请求（autoSurfacing 侧查询）走 `llm.stream()`：它不需要会话，也就不会在宿主的会话
 	 * 日志里留下子会话。

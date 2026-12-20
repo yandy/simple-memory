@@ -6,8 +6,8 @@ import { DSH_CONFIG_SOURCE } from "./sync.js";
  * dsh-memory 唯一的配置层。
  *
  * 设计：**不读任何配置文件**。配置只来自 cordis 行 `config:`，宿主在
- * `apply(ctx, config)` 里原样交给我们。合并语义借 core 的 `mergeConfig`（与 pi 的
- * `extensionSettings.pi-memory` 同一份实现），所以「行 config」与该扩展段可以逐字照抄。
+ * `apply(ctx, config)` 里原样交给我们。合并语义借 core 的 `mergeConfig`；行 config 的字段与
+ * core 的 `MemoryConfig` 同名，因此可以直接对照共享配置文档。
  */
 export interface ResolvedConfig {
 	config: MemoryConfig;

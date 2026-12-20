@@ -36,7 +36,7 @@ extract 与 dream 都靠**子会话**跑（dsh 里唯一能跑工具循环的机
    零工具 `llm.stream()` 请求，既不建 worker，也没有调试转录，所以 pi 的 `deepDream.sessionPersistence`
    在 dsh 侧不产生任何文件（配置层照旧接受这个键）。
 
-除此之外，`dream` / `extractMemories` 两个配置子树与 pi 的 `extensionSettings.pi-memory` 段内字段逐字同名，可以照抄；
+除此之外，`dream` / `extractMemories` 两个配置子树与 core 的 `MemoryConfig` 字段逐字同名，可以对照共享配置文档；
 它们的 `model` / `thinkLevel` / 预算值全部由 core 自己消费，本适配层一个都不读（除了 `/memory` 的
 展示与 `/dream` 的发起前检查）。
 
@@ -84,7 +84,7 @@ dsh plugin --profile web remove @yandy0725/dsh-memory
 
 **唯一的配置层是 cordis 行 `config:`**，在 profile 自己的 `cordis.patch.yml` 里（或机器级的
 `~/.dsh/cordis.patch.yml`，对所有 profile 生效）。本插件**不读任何 JSON 配置文件** —— 既不读项目级
-文件，也不读 `$DSH_HOME/settings.json` 或任何 XDG 配置目录。改配置只改行 config 一处。
+文件，也不读 `$DSH_HOME` 下的 JSON 配置或任何 XDG 配置目录。改配置只改行 config 一处。
 
 行配置是**整体替换**的，所以覆盖时要连同 `id` 与 `name` 一起写（`config:` 之外的字段按你的需要填，
 键名与 core 的 `MemoryConfig` 逐字一致，见下）：
@@ -116,14 +116,14 @@ dsh plugin --profile web remove @yandy0725/dsh-memory
 ```
 
 键名与 `memory-core` 的 `MemoryConfig` **逐字相同**（`defaults` / `memoryDir` / `memIndex*` /
-`lock` / `sessionSearch` / `autoSurfacing` / `extractMemories` / `dream` / `deepDream`），所以 pi 的 `extensionSettings.pi-memory`
-与 dsh 的行 config 可以照抄。白名单之外的键**不会被静默丢弃**：它们会收集成 `Config: N warning(s)`
+`lock` / `sessionSearch` / `autoSurfacing` / `extractMemories` / `dream` / `deepDream`），所以可以直接对照
+core 的共享配置说明。白名单之外的键**不会被静默丢弃**：它们会收集成 `Config: N warning(s)`
 由 `/memory` 打印，让你看见「拼错的键没生效」。
 
 ## memoryDir 警告（重要）
 
-`memoryDir` 是 **per-harness 配置** —— 本设计刻意没有跨 harness 的共享配置文件。pi 从自己的
-`settings.json` 的 `extensionSettings.pi-memory` 读它，dsh 从自己的行 config 读它。**如果你在 pi 里覆盖了 `memoryDir`，就必须在 dsh
+`memoryDir` 是 **per-harness 配置** —— 本设计刻意没有跨 harness 的共享配置文件。每个适配层从自己的
+配置源读取它，dsh 只读行 config。**如果你在另一个宿主里覆盖了 `memoryDir`，就必须在 dsh
 里也覆盖成同一个值**，否则两个宿主写进不同的目录，共享就静默失效了。
 
 `/memory` 的第一行会打印解析出的 `Dir:`，这正是用来发现这种不一致的入口：两边的 `Dir:` 对不上，

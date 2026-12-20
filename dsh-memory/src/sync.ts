@@ -38,7 +38,7 @@ export const SYNC_REMOTE_DRIFT_ERROR =
 /** 错误文案里点名的配置来源：dsh 的行 config（core 不内置这个名字）。 */
 export const DSH_CONFIG_SOURCE = "plugin row config";
 
-/** 尚未初始化却请求换远端：dsh 的配置来源叫行 config，不是 pi 的 settings 扩展段。 */
+/** 尚未初始化却请求换远端：提示用户修改插件行 config。 */
 const UNINITIALIZED_REMOTE_CHANGE = 'sync is not initialized: set "sync.remote" in the plugin row config instead';
 
 /** 既有公开形状：runtime 以 core 的 `SyncRuntime` 为基，类型别名保留宿主侧叫法。 */

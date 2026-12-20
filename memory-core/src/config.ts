@@ -148,7 +148,7 @@ export interface MemoryConfig {
 	/**
 	 * dream 任务本身：模型、思考档位、会话落盘。
 	 * 触发它的**策略**（隔多少个会话 / 多少小时后提醒）是宿主知识，**不**在这里 —— 需要它的适配层
-	 * 自己持有（pi 的 `PiHostConfig`），dsh 没有这套策略。
+	 * 自己持有，不收进共享配置。
 	 */
 	dream: {
 		model?: string;
@@ -289,7 +289,7 @@ export function requiredModels(
 /**
  * 宿主配置来源的**中立**称呼。
  *
- * core 不认识任何宿主的配置文件（`memory.json`、cordis 行 config 都不在本包的词汇里），所以
+ * core 不认识宿主配置的文件名或载体，所以
  * 「该去哪儿改」类错误默认指向这个短语；适配层在自己的出口传 `configSource`，把它换成用户真正
  * 看得见的名字。这样 core 里不会出现宿主专有的文件名，宿主也不必靠反向 `replaceAll` 打补丁。
  *

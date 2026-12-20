@@ -112,7 +112,7 @@ describe("truncateIndexForInjection", () => {
 		expect(truncateIndexForInjection("", 50, 16384)).toEqual({ ok: true, content: "", truncated: false });
 	});
 
-	// 非正预算 = 不注入索引（`memory.json` 里写 0 的语义）—— 与截断是两回事：
+	// 非正预算 = 不注入索引（配置里写 0 的语义）—— 与截断是两回事：
 	// 裸标记等于告诉模型「有索引但藏起来了」，恰好与「不要注入」相反。
 	it("injects nothing when the budget is non-positive", () => {
 		const raw = "# Memory Index\n\n- [A](a.md) — d\n";

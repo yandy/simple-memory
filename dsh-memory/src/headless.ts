@@ -67,7 +67,7 @@ export function createDshHeadless(llm: LlmLike): HeadlessAgentPort {
 
 			// 超时：用显式 setTimeout + unref，而不是 AbortSignal.timeout() —— 后者创建的定时器
 			// 无法提前清除，一次 30s 超时的调用完成后会留一个 30s 才到期的定时器挂在长寿命宿主进程里。
-			// 显式 clearTimeout 让完成的调用零残留（仓库先例：pi-memory/index.ts 的 session_shutdown）。
+			// 显式 clearTimeout 让完成的调用零残留，避免长寿命宿主进程里挂着无用定时器。
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			let timeoutController: AbortController | undefined;
 			if (typeof req.timeoutMs === "number" && req.timeoutMs > 0) {

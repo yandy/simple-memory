@@ -41,7 +41,7 @@ machine-level `~/.dsh/cordis.patch.yml`). No JSON config file is read.
     dream: { model: "deepseek-official/deepseek-pro" }        # only runs when you type /dream
 ```
 
-Key names are **byte-for-byte** the ones in `memory-core`'s `MemoryConfig` and the values inside pi's `extensionSettings.pi-memory` settings section. A
+Key names are **byte-for-byte** the ones in `memory-core`'s `MemoryConfig`. A
 missing model disables only the module that needed it; the `memory_index` section and the `memory` tool
 keep working. `memoryDir` is per-harness configuration — if you override it in pi, override it to the same
 value here.

@@ -58,7 +58,7 @@ export interface SyncRuntimeOptions {
 		/** 未初始化却请求换远端时，指向宿主自己的配置来源。 */
 		uninitializedRemoteChange: string;
 		/**
-		 * 可选：在**错误文案**里称呼配置来源的方式（例如 `memory.json`、`plugin row config`）。
+		 * 可选：在**错误文案**里称呼配置来源的方式（例如 `host configuration`）。
 		 * core 不内置宿主的文件名，不传时用中立的 `HOST_CONFIG_SOURCE`。
 		 */
 		configSource?: string;

@@ -69,7 +69,7 @@ export interface SyncEngineOptions {
 	device: DeviceIdentity;
 	config: SyncConfig;
 	/**
-	 * 可选：错误文案里点名的配置来源（例如 `memory.json` / `plugin row config`）。
+	 * 可选：错误文案里点名的配置来源（例如 `host configuration`）。
 	 * 不传时用中立的 `HOST_CONFIG_SOURCE` —— core 不认识任何宿主的配置文件。
 	 */
 	configSource?: string;

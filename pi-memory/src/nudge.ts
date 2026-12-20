@@ -30,7 +30,7 @@ export function formatNudge(sessions: number, newEntries: number): string {
 
 /**
  * 是否该提醒用户 dream。阈值来自**宿主**配置（`host`），不是 core 的 `MemoryConfig`：
- * 隔多少个会话 / 多少小时才提醒是 pi 的策略，dsh 没有这个概念。
+ * 隔多少个会话 / 多少小时才提醒由实现该策略的宿主决定。
  */
 export async function shouldNudge(
 	memoryDir: string,

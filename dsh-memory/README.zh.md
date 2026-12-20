@@ -40,7 +40,7 @@ dsh plugin --profile web add "$PACK_DIR"/*.tgz
     dream: { model: "deepseek-official/deepseek-pro" }        # 只有你敲 /dream 才跑
 ```
 
-键名与 `memory-core` 的 `MemoryConfig`、pi 的 `extensionSettings.pi-memory` 段内字段**逐字相同**。缺模型时只关掉拿不到模型的
+键名与 `memory-core` 的 `MemoryConfig` **逐字相同**。缺模型时只关掉拿不到模型的
 那个模块，`memory_index` 与 `memory` 工具照常可用。`memoryDir` 是 per-harness 配置 —— 在 pi 里覆盖了，
 这里也要覆盖成同一个值。
 

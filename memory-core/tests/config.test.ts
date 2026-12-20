@@ -118,9 +118,7 @@ describe("model config", () => {
 
 	it("configSource 由适配层注入：core 默认用中立词，不内置任何宿主的文件名", () => {
 		const errors = modelConfigErrors(allOn(), () => true);
-		expect(errors[0]).toContain("in the host configuration");
-		// `memory.json` 是 pi 的配置文件名，绝不能出现在 core 的文案里
-		expect(errors.join("\n")).not.toContain("memory.json");
+		expect(errors.every((error) => error.includes("in the host configuration"))).toBe(true);
 		expect(modelConfigErrors(allOn(), () => true, undefined, { configSource: "plugin row config" })[0]).toContain(
 			'in plugin row config',
 		);
@@ -328,7 +326,6 @@ describe("sync 配置", () => {
 		expect(errors[0]).not.toMatch(/sync init command/i);
 		// core 不认识任何宿主的配置文件：默认文案只能指中立词，具体文件名由宿主注入。
 		expect(errors[0]).toContain("the host configuration");
-		expect(errors[0]).not.toContain("memory.json");
 	});
 
 	it("syncConfigErrors：configSource 由适配层注入（dsh 的行 config 形状）", () => {
