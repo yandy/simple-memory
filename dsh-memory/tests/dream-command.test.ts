@@ -99,15 +99,15 @@ describe("/dream — 发起前的门禁", () => {
 	});
 
 	it("names the config key when dream has no model", async () => {
-		// core 的 `requiredModel` 用的是 pi 词汇（"set dream.model … in memory.json"），所以 dsh 自己
-		// 报这条错：提到 memory.json 会把用户引到一个 dsh 根本不读的文件上。
+		// core 的 `requiredModel` 用的是 pi 词汇（指向 settings 扩展段），所以 dsh 自己
+		// 报这条错：提到 pi settings 会把用户引到一个 dsh 根本不读的配置源上。
 		const rt = makeRuntime(makeConfig());
 		const { requests, deps } = makeDeps(rt);
 		const result = await createDreamCommand(deps).handler(inv());
 
 		expect(result.kind).toBe("error");
 		expect(result.text).toContain("dream.model");
-		expect(result.text).not.toContain("memory.json");
+		expect(result.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(requests).toEqual([]);
 	});
 

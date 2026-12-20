@@ -66,7 +66,7 @@ describe("resolveRowConfig", () => {
 		expect(warnings).toEqual([]);
 	});
 
-	// 与 `memory.json` 的路径锚定：行 config 不引入任何额外合并语义，它逐字等于「默认值 → 逐个
+	// 与 pi 扩展配置的路径锚定：行 config 不引入任何额外合并语义，它逐字等于「默认值 → 逐个
 	// `mergeConfig` → 末尾 `expandTilde`」这条公开文档的链（core 1.x 的 `loadConfigFrom([file])`
 	// 就是同一条链加文件 IO；文件 IO 现已归适配层，所以这里直接钉这条链）。
 	it("matches the documented mergeConfig + expandTilde chain for the same overlay", () => {

@@ -123,10 +123,10 @@ describe("index wiring — /memory", () => {
 		expect(lines[6]).toBe(`Lock: held by dream (pid ${process.pid} on h, started 2026-10-02T01:02:03.000Z)`);
 	});
 
-	// 本次移除的回归钉子（spec §5「新增」）：memory.json 里残留的 `enabled: false` 只是被忽略 ——
+	// 本次移除的回归钉子（spec §5「新增」）：扩展配置里残留的 `enabled: false` 只是被忽略 ——
 	// 会话照常初始化、零通知（决策：不做运行时迁移提示），`/memory` 照常报 7 行健康态。
 	it("ignores a leftover enabled key instead of treating it as disabled", async () => {
-		// `enabled: false` 是 3.x 移除的键：写进 memory.json 只被忽略（不做运行时迁移提示）。
+		// `enabled: false` 是 3.x 移除的键：写进扩展配置只被忽略（不做运行时迁移提示）。
 		// 每个用例有自己的临时配置目录，所以不再需要 finally 里手工复原全局 fixture。
 		await s.writeConfig({ enabled: false });
 		const notify = vi.fn();

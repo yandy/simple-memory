@@ -24,7 +24,9 @@ const config = vi.hoisted(() => ({
 	/** 工厂里不能 import node:path（hoisted 工厂先于模块体执行）：用它算「cwd 的末段」。 */
 	basename: (p: string) => String(p).split(/[\\/]/).filter(Boolean).pop() ?? "",
 	/** `loadConfig` 的分派实现，工厂执行时装进来；`resetWiringMocks()` 复位后靠它装回。 */
-	loadConfigDispatch: { current: null as null | ((ctx: unknown) => Promise<unknown>) },
+	loadConfigDispatch: { current: null as null | ((settings: unknown) => Promise<unknown>) },
+	/** fake `pi.getSettings()` 的当前返回值；`setupSession()` 装入真实 settings。 */
+	settingsDispatch: { current: null as null | (() => unknown) },
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -71,13 +73,13 @@ vi.mock("../../src/config", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../../src/config")>();
 	return {
 		...actual,
-		loadConfig: mocks.loadConfigMock.mockImplementation((ctx: unknown) => {
-			return config.loadConfigDispatch.current!(ctx);
+		loadConfig: mocks.loadConfigMock.mockImplementation((settings: unknown) => {
+			return config.loadConfigDispatch.current!(settings);
 		}),
 		__loadConfigDispatch: (() => {
-			// 真实读 PI_CODING_AGENT_DIR 下的 memory.json
-			config.loadConfigDispatch.current = async (ctx: unknown) =>
-				actual.loadConfig(ctx as Parameters<typeof actual.loadConfig>[0]);
+			// 直接消费 fake pi.getSettings() 返回的有效 settings
+			config.loadConfigDispatch.current = async (settings: unknown) =>
+				actual.loadConfig(settings as Parameters<typeof actual.loadConfig>[0]);
 		})(),
 	};
 });
@@ -294,7 +296,7 @@ export function resetWiringMocks(): void {
 			const model = ctx?.cfg?.dream?.model ?? ctx?.cfg?.defaults?.model;
 			if (model === undefined) {
 				return Promise.reject(
-					new Error('no model for dream — set "dream.model" or "defaults.model" in memory.json'),
+					new Error('no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)'),
 				);
 			}
 			return Promise.resolve("consolidated");
@@ -345,8 +347,12 @@ export interface SessionSetup {
 	/** `PI_CODING_AGENT_DIR` 指向它；`getAgentDir()` 与 `SessionManager` 都被隔离在这里 */
 	agentDir: string;
 	cwd: string;
-	/** 重写 `memory.json`（top-level 键整体替换）；传 `{}` 回到默认。 */
+	/** 重写 `settings.json` 中 `extensionSettings.pi-memory` 的顶层键；传 `{}` 回到默认。 */
 	writeConfig(patch?: Record<string, unknown>): Promise<void>;
+	/** 当前完整的有效 settings（形状与 `pi.getSettings()` 相同）。 */
+	getSettings(): Record<string, unknown>;
+	/** 替换 fake `pi.getSettings()` 的实现，例如注入抛错路径。 */
+	setSettingsProvider(provider: () => unknown): void;
 	uiCtx(over?: Record<string, unknown>): any;
 	cleanup(): Promise<void>;
 }
@@ -393,7 +399,7 @@ export interface SetupSessionOptions {
 }
 
 /**
- * 建一个「真实配置」的会话运行环境：临时 cwd + 临时 agentDir + 一份真的 `memory.json`。
+ * 建一个「真实配置」的会话运行环境：临时 cwd + 临时 agentDir + 一份真的 `settings.json`。
  *
  * 从此 `loadConfig` 走真实实现、`resolveMemoryDir` 从真实 config 的 `memoryDir` 推导目录，
  * 不再需要任何手写对象或可变引用桥接。
@@ -408,6 +414,8 @@ export async function setupSession(opts: SetupSessionOptions = {}): Promise<Sess
 	if (opts.withDiskIndex !== false) await writeFile(join(dir, "MEMORY.md"), DISK_INDEX, "utf8");
 
 	let current: Record<string, unknown> = {};
+	let currentSettings: Record<string, unknown> = {};
+	config.settingsDispatch.current = () => currentSettings;
 	const writeConfig = async (patch: Record<string, unknown> = {}): Promise<void> => {
 		current = { ...current, ...patch };
 		const defaults = (current.defaults as Record<string, unknown> | undefined) ?? {};
@@ -416,7 +424,8 @@ export async function setupSession(opts: SetupSessionOptions = {}): Promise<Sess
 			...current,
 			defaults: { sessionPersistence: { enabled: false }, ...defaults },
 		};
-		await writeFile(join(agentDir, "memory.json"), JSON.stringify(body, null, "\t"), "utf8");
+		currentSettings = { extensionSettings: { "pi-memory": body } };
+		await writeFile(join(agentDir, "settings.json"), JSON.stringify(currentSettings, null, "\t"), "utf8");
 	};
 
 	const initial: Record<string, unknown> = {};
@@ -434,8 +443,13 @@ export async function setupSession(opts: SetupSessionOptions = {}): Promise<Sess
 		agentDir,
 		cwd,
 		writeConfig,
+		getSettings: () => currentSettings,
+		setSettingsProvider: (provider) => {
+			config.settingsDispatch.current = provider;
+		},
 		uiCtx: (over: Record<string, unknown> = {}) => uiCtx({ cwd, ...over }),
 		cleanup: async () => {
+			config.settingsDispatch.current = null;
 			vi.unstubAllEnvs();
 			await rm(cwd, { recursive: true, force: true });
 		},
@@ -452,6 +466,9 @@ export function createFakePi() {
 		tools,
 		commands,
 		pi: {
+			getSettings() {
+				return config.settingsDispatch.current?.() ?? {};
+			},
 			on(event: string, handler: (event: any, ctx: any) => any | Promise<any>) {
 				if (!handlers[event]) handlers[event] = [];
 				handlers[event].push(handler);

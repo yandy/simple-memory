@@ -232,8 +232,8 @@ describe("/deep-dream — 发起前的门禁", () => {
 
 	it("names deepDream.model in the plugin row config when no model is configured", async () => {
 		await seedProjects(3);
-		// core 的 `requiredModel` 用的是 pi 词汇（"set deepDream.model … in memory.json"），dsh 自己报这条错：
-		// 提到 memory.json 会把用户引到一个 dsh 根本不读的文件上。
+		// core 的 `requiredModel` 用的是 pi 词汇（指向 settings 扩展段），dsh 自己报这条错：
+		// 提到 pi settings 会把用户引到一个 dsh 根本不读的配置源上。
 		const cfg = makeConfig();
 		const withoutModel: MemoryConfig = { ...cfg, deepDream: { ...cfg.deepDream, model: undefined } };
 		const rig = makeDeps(makeRuntime(withoutModel));
@@ -242,7 +242,7 @@ describe("/deep-dream — 发起前的门禁", () => {
 
 		expect(result.kind).toBe("error");
 		expect(result.text).toContain("deepDream.model");
-		expect(result.text).not.toContain("memory.json");
+		expect(result.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(rig.requests).toEqual([]);
 	});
 
@@ -254,7 +254,7 @@ describe("/deep-dream — 发起前的门禁", () => {
 
 		expect(result.kind).toBe("error");
 		expect(result.text).toContain("<provider>/<model>");
-		expect(result.text).not.toContain("memory.json");
+		expect(result.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(rig.requests).toEqual([]);
 	});
 });

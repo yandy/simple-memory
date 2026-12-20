@@ -23,13 +23,13 @@ describe("index wiring — session_shutdown", () => {
 		await s.cleanup();
 	});
 
-	it("setupSession writes a memory.json that the real loadConfig reads", async () => {
-		// 这条钉住 C 阶段的核心机制：配置来自磁盘上真实的 memory.json（经 PI_CODING_AGENT_DIR），
-		// 不是另一个手写对象。它同时是 harness 的分派开关自检（setupSession 之后 loadConfig 走真实实现）。
+	it("setupSession writes settings that the real loadConfig reads", async () => {
+		// 这条钉住 harness 的核心机制：配置来自磁盘上真实的 settings.json，并经 fake pi.getSettings()
+		// 进入 loadConfig，不是另一个手写对象。它同时是分派开关自检（setupSession 后走真实实现）。
 		const s = await setupSession();
 		try {
 			const { loadConfig } = await import("../src/config");
-			const loaded = await loadConfig({ cwd: s.cwd, isProjectTrusted: () => true });
+			const loaded = await loadConfig(s.getSettings());
 			expect(loaded.config.memoryDir).toBe(s.memoryDirRoot);
 			expect(loaded.config.defaults?.model).toBe("test/model");
 		} finally {

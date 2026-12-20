@@ -21,9 +21,14 @@ pi install npm:@yandy0725/pi-memory
 
 ## 先配一个模型
 
+把下面的配置加入 `~/.pi/agent/settings.json`。如果文件里已有其他设置，请把 `extensionSettings` 合并进同一个 JSON 对象，不要整个覆盖文件：
+
 ```json
-// ~/.pi/agent/memory.json
-{ "defaults": { "model": "provider/model-id" } }
+{
+  "extensionSettings": {
+    "pi-memory": { "defaults": { "model": "provider/model-id" } }
+  }
+}
 ```
 
 模型**没有随包默认值**，也不会回退到父会话的模型：`defaults.model` 必须能在你的 registry 里解析。
@@ -46,16 +51,19 @@ pi install npm:@yandy0725/pi-memory
 
 ## 跨设备同步（默认启用）
 
-设置 `sync.remote`，把**当前项目**的记忆 entry 推进一个 git 远端，同一仓库在另一台机器上打开时共用一份：
+设置 `sync.remote`，把**当前项目**的记忆 entry 推进一个 git 远端，同一仓库在另一台机器上打开时共用一份。在同一个 `~/.pi/agent/settings.json` 中：
 
 ```json
-// ~/.pi/agent/memory.json
-{ "sync": { "remote": "git@github.com:you/project-memory.git" } }
+{
+  "extensionSettings": {
+    "pi-memory": { "sync": { "remote": "git@github.com:you/project-memory.git" } }
+  }
+}
 ```
 
 - **尚未配置或初始化远端**：git 项目中启动会报一条非致命的同步配置错误，不会访问远端，本地记忆功能照常；
   非 git 项目只报一条不支持该环境的预告。
-  不需要同步时，在 `memory.json` 里设 `{ "sync": { "enabled": false } }`。
+  不需要同步时，在 `settings.json` 的 `extensionSettings.pi-memory` 里把 `sync.enabled` 设为 `false`。
 - **没有 init 命令**：带上这份配置的下一次会话启动会自动 clone 到 `<memoryDir>/.sync/repo` 并建立基线。
 - 远端由你自己准备（空仓库可以），`git` 必须能非交互地 clone / push —— pi-memory 不保存任何凭据。
 - 只同步 entry `*.md`：`MEMORY.md`、`.lock`、`.backups/`、`sessions/` 都留在本机。

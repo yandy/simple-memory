@@ -41,7 +41,7 @@ machine-level `~/.dsh/cordis.patch.yml`). No JSON config file is read.
     dream: { model: "deepseek-official/deepseek-pro" }        # only runs when you type /dream
 ```
 
-Key names are **byte-for-byte** the ones in `memory-core`'s `MemoryConfig` and pi's `memory.json`. A
+Key names are **byte-for-byte** the ones in `memory-core`'s `MemoryConfig` and the values inside pi's `extensionSettings.pi-memory` settings section. A
 missing model disables only the module that needed it; the `memory_index` section and the `memory` tool
 keep working. `memoryDir` is per-harness configuration — if you override it in pi, override it to the same
 value here.
@@ -110,7 +110,7 @@ Full semantics: [cross-device sync](https://github.com/yandy/simple-memory/blob/
 - The index is not frozen: dsh reassembles the system prompt every step, so the index is an
   asynchronously refreshed snapshot. Sync runs to completion **before** the first snapshot refresh of a
   session, so a startup pull is already visible in the very first `memory_index` render.
-- Sync configuration lives in the cordis row config (there is no `memory.json` on this side), and there
+- Sync configuration lives in the cordis row config (this side has no JSON extension-config file), and there
   is no exit-flush push (see above).
 
 ## Requirements

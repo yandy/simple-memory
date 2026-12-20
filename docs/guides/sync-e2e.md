@@ -27,8 +27,15 @@
 ```bash
 export PI_CODING_AGENT_DIR=/tmp/e2e-pi-a
 mkdir -p "$PI_CODING_AGENT_DIR" /tmp/e2e-mem-a /tmp/e2e-project-a
-cat > "$PI_CODING_AGENT_DIR/memory.json" <<JSON
-{ "memoryDir": "/tmp/e2e-mem-a", "sync": { "enabled": true, "remote": "$MEMORY_SYNC_REMOTE_A" } }
+cat > "$PI_CODING_AGENT_DIR/settings.json" <<JSON
+{
+  "extensionSettings": {
+    "pi-memory": {
+      "memoryDir": "/tmp/e2e-mem-a",
+      "sync": { "enabled": true, "remote": "$MEMORY_SYNC_REMOTE_A" }
+    }
+  }
+}
 JSON
 cd /tmp/e2e-project-a && git init -q . && pi
 ```
@@ -49,7 +56,7 @@ cd /tmp/e2e-project-a && git init -q . && pi
 ## 2. dsh 侧
 
 按 [dsh-memory 参考](../reference/dsh-memory.zh.md) 的「安装」先构建并 pack，再把 tarball 装进一个隔离的
-`DSH_HOME`（避免碰到你自己的 profile）。配置写在行 `config:`（不是 `memory.json`）：
+`DSH_HOME`（避免碰到你自己的 profile）。配置写在行 `config:`（不是 pi 的 `settings.json` 扩展段）：
 
 | # | 操作 | 期望（凭证 / 判定点） |
 |---|------|----------------------|

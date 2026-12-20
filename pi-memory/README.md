@@ -22,9 +22,14 @@ Or add it to `~/.pi/agent/settings.json`:
 
 ## Configure a model first
 
+Add the following to `~/.pi/agent/settings.json`. Merge `extensionSettings` into the existing JSON object instead of replacing the whole file:
+
 ```json
-// ~/.pi/agent/memory.json
-{ "defaults": { "model": "provider/model-id" } }
+{
+  "extensionSettings": {
+    "pi-memory": { "defaults": { "model": "provider/model-id" } }
+  }
+}
 ```
 
 There is **no bundled default model**, and it does not fall back to the parent session's model:
@@ -53,16 +58,19 @@ initialise nothing.
 ## Cross-device sync (enabled by default)
 
 Set `sync.remote` to push **this project's** memory entries to a git remote so another machine working on
-the same repository shares them:
+the same repository shares them. In the same `~/.pi/agent/settings.json`:
 
 ```json
-// ~/.pi/agent/memory.json
-{ "sync": { "remote": "git@github.com:you/project-memory.git" } }
+{
+  "extensionSettings": {
+    "pi-memory": { "sync": { "remote": "git@github.com:you/project-memory.git" } }
+  }
+}
 ```
 
 - **No configured or initialized remote**: in a git project startup reports a non-fatal sync configuration
   error and does not contact a remote; local memory keeps working. A non-git project only gets the
-  unsupported-environment notice. To disable sync, set `{ "sync": { "enabled": false } }` in `memory.json`.
+  unsupported-environment notice. To disable sync, set `sync.enabled` to `false` in `extensionSettings.pi-memory` in `settings.json`.
 - **There is no init command**: the next session start with this config clones into
   `<memoryDir>/.sync/repo` and records a baseline.
 - Prepare the remote yourself (an empty repository is fine) and make sure `git` can clone/push it

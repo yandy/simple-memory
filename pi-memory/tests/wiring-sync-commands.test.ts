@@ -309,7 +309,7 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 			memory: await snapshotTree(s.dir),
 			manifest: await readFile(paths.manifest, "utf8"),
 			device: await readFile(devicePath(paths.syncRoot), "utf8"),
-			config: await readFile(join(s.agentDir, "memory.json"), "utf8"),
+			config: await readFile(join(s.agentDir, "settings.json"), "utf8"),
 		};
 		syncEvents.length = 0;
 
@@ -344,7 +344,7 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		expect(await snapshotTree(s.dir)).toEqual(before.memory);
 		expect(await readFile(paths.manifest, "utf8")).toBe(before.manifest);
 		expect(await readFile(devicePath(paths.syncRoot), "utf8")).toBe(before.device);
-		expect(await readFile(join(s.agentDir, "memory.json"), "utf8")).toBe(before.config);
+		expect(await readFile(join(s.agentDir, "settings.json"), "utf8")).toBe(before.config);
 	});
 
 	it("shows the first-baseline conflict preview as a notice, not as a sync error", async () => {
@@ -420,8 +420,8 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		await commands["memory"].handler("", s.uiCtx(uiWith(notify)));
 
 		expect(notify.mock.calls[0][0]).toContain("not initialized");
-		expect(notify.mock.calls[0][0]).toContain('set "sync.remote" in memory.json');
-		expect(notify.mock.calls[1][0]).toContain('set "sync.remote" in memory.json');
+		expect(notify.mock.calls[0][0]).toContain('set "sync.remote" in settings.json (extensionSettings.pi-memory)');
+		expect(notify.mock.calls[1][0]).toContain('set "sync.remote" in settings.json (extensionSettings.pi-memory)');
 		expect(syncEvents).not.toContain("init:start");
 		expect(syncEvents).not.toContain("fetch");
 		expect(syncEvents).not.toContain("pull");
@@ -977,7 +977,7 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		expect(tree).toContain("After-failure.md");
 	});
 
-	it("/memory sync remote leaves memory.json untouched and the next status reports drift while using origin", async () => {
+	it("/memory sync remote leaves settings.json untouched and the next status reports drift while using origin", async () => {
 		await enableSync();
 		const notify = vi.fn();
 		const { pi, tools, commands, handlers } = createFakePi();
@@ -995,7 +995,7 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		expect((await engine.push(10_000)).ok).toBe(true);
 		const nextRemote = join(s.cwd, "command-next.git");
 		await git(["init", "--bare", "--quiet", nextRemote]);
-		const configPath = join(s.agentDir, "memory.json");
+		const configPath = join(s.agentDir, "settings.json");
 		const configBefore = await readFile(configPath, "utf8");
 
 		await commands["memory"].handler(`sync remote ${nextRemote}`, s.uiCtx(uiWith(notify)));
@@ -1051,7 +1051,7 @@ describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_00
 		await handlers["session_start"][0]({ reason: "startup" }, s.uiCtx());
 		await commands["memory"].handler("sync", s.uiCtx(uiWith(notify)));
 		expect(notify.mock.calls.at(-1)?.[0]).toContain('set "sync.enabled"');
-		expect(notify.mock.calls.at(-1)?.[0]).toContain("memory.json");
+		expect(notify.mock.calls.at(-1)?.[0]).toContain("extensionSettings.pi-memory");
 
 		projectIdentityMock.mockResolvedValueOnce({ kind: "local", key: s.cwd });
 		await enableSync();

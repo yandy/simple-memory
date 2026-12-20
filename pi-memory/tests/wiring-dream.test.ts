@@ -215,11 +215,11 @@ describe("index wiring — dream", () => {
 		memoryFactory(pi as any);
 		await handlers["session_start"][0]({}, s.uiCtx());
 
-		// C 之后会话内的 config 是 session_start 那一刻的快照 —— 中途改 `memory.json` 不会影响
+		// C 之后会话内的 config 是 session_start 那一刻的快照 —— 中途改扩展配置不会影响
 		// 运行中的会话（真实用户也要「改配置 + 重启」）。所以这里注入一次与 core 同文的失败，
 		// 钉 pi 自己的契约：rejection → 一条 `Dream failed: …` 通知 + 状态行必须被清掉。
 		runTaskMock.mockImplementationOnce(() =>
-			Promise.reject(new Error('no model for dream — set "dream.model" or "defaults.model" in memory.json')),
+			Promise.reject(new Error('no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)')),
 		);
 
 		await expect(
@@ -231,7 +231,7 @@ describe("index wiring — dream", () => {
 		expect(setStatus).toHaveBeenCalledWith("dream", undefined);
 		expect(notify).toHaveBeenCalledTimes(1);
 		expect(notify).toHaveBeenCalledWith(
-			'Dream failed: no model for dream — set "dream.model" or "defaults.model" in memory.json',
+			'Dream failed: no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
 			"error",
 		);
 	});

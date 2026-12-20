@@ -183,7 +183,7 @@ describe("dsh sync wiring", { timeout: 60_000 }, () => {
 		expect(status.text).toContain(
 			'set "sync.remote" to a git remote URL in plugin row config',
 		);
-		expect(status.text).not.toContain("memory.json");
+		expect(status.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		expect(
 			fake.logs.some(
 				(log) =>
@@ -263,7 +263,7 @@ describe("dsh sync wiring", { timeout: 60_000 }, () => {
 			expect(status.text).toContain("plugin row config");
 			const sync = await memoryCommand(fake, agent, "sync pull");
 			expect(sync.kind).toBe("error");
-			expect(sync.text).not.toContain("memory.json");
+			expect(sync.text).not.toMatch(/settings\.json|extensionSettings\.pi-memory/);
 		},
 	);
 

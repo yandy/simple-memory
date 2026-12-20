@@ -96,7 +96,7 @@ describe("index wiring — deep-dream", () => {
 		);
 
 		expect(notify).toHaveBeenCalledWith(
-			'Memory not initialized — no model for dream — set "dream.model" or "defaults.model" in memory.json; run /memory for details',
+			'Memory not initialized — no model for dream — set "dream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory); run /memory for details',
 			"info",
 		);
 		expect(confirm).not.toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe("index wiring — deep-dream", () => {
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
 	});
 
-	it("/deep-dream reports a missing deepDream model against memory.json without running", async () => {
+	it("/deep-dream reports a missing deepDream model against settings extension config without running", async () => {
 		// 健康的会话不需要 deepDream 的模型：三个启动任务各自配好，手动任务留空。
 		await s.writeConfig(STARTUP_MODELS_WITHOUT_DEFAULTS);
 		const notify = vi.fn();
@@ -195,9 +195,9 @@ describe("index wiring — deep-dream", () => {
 		// 整段错误必须自带来源：unresolvable 那条（见下一个用例）本身不点文件名，
 		// 只靠拼在每条错误里的文件名会让用户拿到一条不知去哪改的通知。
 		expect(notify.mock.calls[0][0]).toBe(
-			'Deep dream unavailable — check memory.json:\n- no model for deepDream — set "deepDream.model" or "defaults.model" in memory.json',
+			'Deep dream unavailable — check settings.json (extensionSettings.pi-memory):\n- no model for deepDream — set "deepDream.model" or "defaults.model" in settings.json (extensionSettings.pi-memory)',
 		);
-		expect(notify.mock.calls[0][0]).toContain("memory.json");
+		expect(notify.mock.calls[0][0]).toContain("extensionSettings.pi-memory");
 		expect(confirm).not.toHaveBeenCalled();
 		expect(setStatus).not.toHaveBeenCalled();
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
@@ -223,11 +223,11 @@ describe("index wiring — deep-dream", () => {
 		);
 
 		expect(notify).toHaveBeenCalledWith(
-			'Deep dream unavailable — check memory.json:\n- model "nope/nope" for deepDream is not resolvable (unknown id or missing credentials)',
+			'Deep dream unavailable — check settings.json (extensionSettings.pi-memory):\n- model "nope/nope" for deepDream is not resolvable (unknown id or missing credentials)',
 			"error",
 		);
 		// 这一条是来源缺失的原始受害者：核心错误只说“不可解析”，配置文件只能由适配层点明。
-		expect(notify.mock.calls[0][0]).toContain("memory.json");
+		expect(notify.mock.calls[0][0]).toContain("extensionSettings.pi-memory");
 		expect(confirm).not.toHaveBeenCalled();
 		expect(runDeepDreamMock).not.toHaveBeenCalled();
 	});
@@ -248,7 +248,7 @@ describe("index wiring — deep-dream", () => {
 		).resolves.toBeUndefined();
 
 		expect(notify).toHaveBeenCalledWith(
-			`Deep dream unavailable — check memory.json:\n- model "${String(value)}" for deepDream is not resolvable (unknown id or missing credentials)`,
+			`Deep dream unavailable — check settings.json (extensionSettings.pi-memory):\n- model "${String(value)}" for deepDream is not resolvable (unknown id or missing credentials)`,
 			"error",
 		);
 		expect(confirm).not.toHaveBeenCalled();
