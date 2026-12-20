@@ -23,9 +23,9 @@ export interface HeadlessAgentOpts {
 	 * 宿主会话的模型注册表：用它把配置里的模型名解析成 `Model`（`resolveModel`），并在
 	 * `replayRegisteredProviders` 里把**运行时注册**的 provider 搬到自建 runtime 上。
 	 *
-	 * 旧基线 0.80.2 的 `createAgentSession` 收 `modelRegistry`，宿主后来改成只收 `modelRuntime`
-	 * （0.99.2 起已是如此），而宿主不把 runtime 暴露给扩展（`ExtensionContext.modelRegistry` 是同步
-	 * 门面，没有取回 runtime 的公开途径）。因此子会话的 runtime 由我们自己造：默认只有
+	 * `createAgentSession` 只接受 `modelRuntime`，而宿主不把 runtime 暴露给扩展
+	 * （`ExtensionContext.modelRegistry` 是同步门面，没有取回 runtime 的公开途径）。
+	 * 因此子会话的 runtime 由我们自己造：默认只有
 	 * builtin + models.json，registry 里运行时注册的 provider 需要显式搬运。
 	 */
 	modelRegistry: import("@earendil-works/pi-coding-agent").ModelRegistry;

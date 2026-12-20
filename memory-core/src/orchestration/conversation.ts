@@ -51,7 +51,6 @@ function removeLastOccurrence(text: string, needle: string): string {
  * 字符串里搜。user 正文里完全可能有一份与标记逐字相同的仿冒串（模型/用户抄了我们的截断
  * 标记），它可能落在真标记之前、也可能之后，任何字符串搜索都可能删错那一份、把真标记留在
  * 输出里，于是输出出现两个标记、N 与保留下来的首尾全部错位。
- * 旧实现直接对「已含块级标记的文本」再裁一次，还额外把旧标记自身的长度算成「省略的正文」。
  */
 function clipMiddle(text: string, maxChars: number, alreadyOmitted = 0, markerAt = -1): string {
 	if (maxChars <= 0 || text.length <= maxChars) return text;

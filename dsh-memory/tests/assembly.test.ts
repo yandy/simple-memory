@@ -235,7 +235,7 @@ describe("apply — 全局注册（每进程一次）", () => {
 		expect(text({ agent: sub })).toBe("");
 	});
 
-	it("declares inject verbatim, listing every service the bundle uses", () => {
+	it("declares inject verbatim, listing every service the bundle uses", async () => {
 		// 逐个列全是刻意的：缺任一服务的 profile 里插件保持 inactive（fiber pending）而不是激活时抛错。
 		expect([...inject]).toEqual([
 			"tools",
@@ -253,6 +253,8 @@ describe("apply — 全局注册（每进程一次）", () => {
 			expect([...inject]).not.toContain(builtin);
 		}
 		expect(name).toBe("simple-memory");
+		// 零宿主运行时 import 的推论：不导出 schemastery Config。
+		expect("Config" in (await import("../src/index.js"))).toBe(false);
 	});
 });
 

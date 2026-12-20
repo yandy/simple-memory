@@ -56,7 +56,7 @@ cd /tmp/e2e-project-a && git init -q . && pi
 ## 2. dsh 侧
 
 按 [dsh-memory 参考](../reference/dsh-memory.zh.md) 的「安装」先构建并 pack，再把 tarball 装进一个隔离的
-`DSH_HOME`（避免碰到你自己的 profile）。配置写在行 `config:`（不是 pi 的 `settings.json` 扩展段）：
+`DSH_HOME`（避免碰到你自己的 profile）。配置写在行 `config:`，不是其他宿主的扩展配置：
 
 | # | 操作 | 期望（凭证 / 判定点） |
 |---|------|----------------------|

@@ -2,8 +2,8 @@ import { truncateForInjection } from "@yandy0725/memory-core";
 import { errorMessage } from "./errors.js";
 
 /**
- * `search scope=sessions` 的自己扫实现：对齐 `pi-memory/src/session-search.ts`
- * 的语义 —— 同一份记忆、同一个 query，在两个 harness 里搜出可比的结果。宿主的 SQLite FTS 默认关
+ * `search scope=sessions` 的自己扫实现：与其他适配层保持相同的搜索语义，让同一份记忆、
+ * 同一个 query 在不同 harness 里给出可比的结果。宿主的 SQLite FTS 默认关
  * （`dsh-base` 把 `session-query-sqlite` 配成 `openAt: never` + `path: ':memory:'`），打开它会让
  * dsh 的召回强于 pi，且会为每个会话建持久索引，所以这里纯扫，不碰宿主配置。
  *

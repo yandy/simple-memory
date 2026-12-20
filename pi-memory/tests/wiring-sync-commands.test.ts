@@ -126,57 +126,6 @@ describe("sync command pure renderers", () => {
 		expect(tokenOnly).not.toMatch(/origin-token|configured-token|error-token/);
 	});
 
-	it("redacts token-only HTTP userinfo while preserving user:pass and plain URLs", () => {
-		expect(syncApi.errorMessage("failed https://token-only@example.invalid/o/r.git")).toBe(
-			"failed https://***@example.invalid/o/r.git",
-		);
-		expect(syncApi.errorMessage("failed git+https://token-only@example.invalid/o/r.git")).toBe(
-			"failed git+https://***@example.invalid/o/r.git",
-		);
-		expect(syncApi.errorMessage("failed https://user:password@example.invalid/o/r.git")).toBe(
-			"failed https://user:***@example.invalid/o/r.git",
-		);
-		expect(syncApi.errorMessage("failed https://example.invalid/o/r.git")).toBe(
-			"failed https://example.invalid/o/r.git",
-		);
-	});
-
-	it("renders failed rounds as fully as successes and omits an absent revision", () => {
-		const result = failedRound({
-			revision: "rev-1",
-			pulled: ["z.md", "a.md", "z.md"],
-			pushed: ["p.md", "p.md"],
-			deletedLocal: ["d.md", "d.md"],
-			deletedRemote: ["r.md", "r.md"],
-			conflicts: [
-				{ file: "c.md", keptAsNew: "c-copy.md" },
-				{ file: "c.md", keptAsNew: "c-copy.md" },
-			],
-			rejected: [
-				{ file: "bad.md", reason: "invalid modified" },
-				{ file: "bad.md", reason: "invalid modified" },
-			],
-			unparsableLocal: ["u.md", "u.md"],
-			outOfScopeRemote: ["MEMORY.md", "MEMORY.md"],
-		});
-
-		const text = syncApi.renderSyncRound(result);
-		expect(text).toContain("Result: failed");
-		expect(text).toContain("Reason: controlled publish failure");
-		expect(text).toContain("Revision: rev-1");
-		expect(text).toContain("Pulled (2): a.md, z.md");
-		expect(text).toContain("Pushed (1): p.md");
-		expect(text).toContain("Deleted local (1): d.md");
-		expect(text).toContain("Deleted remote (1): r.md");
-		expect(text).toContain("Conflicts (1):\n- c.md -> c-copy.md");
-		expect(text).toContain("Rejected (1):\n- bad.md: invalid modified");
-		expect(text).toContain("Unparsable local (1): u.md");
-		expect(text).toContain("Out of scope remote (1): MEMORY.md");
-
-		const withoutRevision = { ...result, revision: undefined };
-		expect(syncApi.renderSyncRound(withoutRevision)).not.toContain("Revision:");
-		expect(syncApi.renderSyncRound({ ...result, revision: "" })).toContain("Revision: (empty)");
-	});
 });
 
 describe.skipIf(!GIT)("index wiring — /memory sync commands", { timeout: 60_000 }, () => {

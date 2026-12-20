@@ -224,9 +224,8 @@ export async function renderStatus(
 	].join(", ");
 
 	const lines = [
-		// Dir 必须打印：memoryDir 是 per-harness 配置 —— 刻意没有跨 harness 的共享配置文件（pi 读自己的
-		// settings.json 的 extensionSettings.pi-memory，dsh 只读插件行 config）。
-		// 用户在 pi 里覆盖了它、在 dsh 里没覆盖时，两个宿主写不同目录，这一行是唯一能看见的地方。
+		// Dir 必须打印：memoryDir 是 per-harness 配置 —— 刻意没有跨 harness 的共享配置文件。
+		// 用户在另一个宿主覆盖了它、在 dsh 里没覆盖时，两个宿主写不同目录，这一行是唯一能看见的地方。
 		`Dir: ${dir}`,
 		`Index: ${cap.lineCount}/${rt.config.memIndexMaxLines} lines, ${cap.byteLength}/${rt.config.memIndexMaxBytes} bytes, ${parseEntryIndex(indexRaw).unrecognized} unrecognized lines`,
 		`Inject: ${inject.lineCount}/${rt.config.memIndexInjectMaxLines} lines, ${inject.byteLength}/${rt.config.memIndexInjectMaxBytes} bytes`,
@@ -586,7 +585,7 @@ function deepDreamSummary(result: DeepDreamResult): string {
  *    源记忆只读。
  *
  * 缺模型 / 模型引用不像 `<provider>/<model>` 这类**能在发起前判定**的错误就地报在命令结果里，
- * 且一律用 `deepDream.model` 与插件行的措辞（dsh 不读 pi 的 settings 扩展段）。
+ * 且一律用 `deepDream.model` 与插件行 config 的措辞。
  */
 export function createDeepDreamCommand(deps: DreamCommandDeps): CommandDefinitionLike {
 	return {

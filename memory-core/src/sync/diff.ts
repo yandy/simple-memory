@@ -12,9 +12,7 @@ import type { SyncFileInfo, SyncFileSet } from "./types.js";
 export interface SyncConflict {
 	/** entry 文件名（单层，与 `SyncFileSet` 的 key 同口径）。 */
 	file: string;
-	/** `null` = 本地这一侧已删除。 */
 	ours: SyncFileInfo | null;
-	/** `null` = 远端这一侧已删除。 */
 	theirs: SyncFileInfo | null;
 }
 

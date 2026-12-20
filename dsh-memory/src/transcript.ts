@@ -7,14 +7,13 @@ import type { SessionEventLike } from "./agent-session.js";
  * 为什么入参是事件而不是「消息」：dsh 的对话不是一份可枚举的消息数组，而是 `Session` 的
  * append-only 事件日志（`user/message` / `assistant/message` / `tool/call` / `tool/result`…）。
  * 模型可见的「消息」是日志的一个投影，投影本身要 `sessionQuery` 的服务与落盘 —— 而
- * `sessionPersistence.enabled: false` 在 dsh 上不可兑现（设计稿 §4.3）。所以本端口直接读日志，
+ * `sessionPersistence.enabled: false` 在 dsh 上不可兑现。所以本端口直接读日志，
  * 与宿主的 `dsh-headless` 参考实现同一条路。
  *
  * core 只把 `messages` 当 `unknown[]` 转手给本端口，所以「事件 vs 消息」的差别被这个接缝完全吃掉；
  * 冒充「我只认识消息」反而会让映射丢字段。
  *
- * 语义对齐 `pi-memory/src/host-transcript.ts`（同一份记忆、同一套 prompt，两个宿主的抽取不该
- * 因为「谁是 user」的差别而分叉）：
+ * 两个宿主共享同一份记忆和同一套 prompt，抽取不应因为「谁是 user」的差别而分叉：
  *
  * - **真人发言才算 `user`**（`source.kind === "user"`，白名单与 `session-search.ts` 的真人判据
  *   同一口径）。注入类 `user/message`（文件变更通知、skill 正文、目标续跑…）按 `assistant` 渲染：

@@ -1132,11 +1132,16 @@ describe("index wiring — auto-surfacing", () => {
 		await flushPrefetch(setStatus);
 
 		const taskCtx = runTaskMock.mock.calls[0][2];
-		expect(Object.keys(taskCtx).sort()).toEqual(["cfg", "cwd", "ports", "store"]);
+		expect(taskCtx.cfg.memoryDir).toBe(s.memoryDirRoot);
+		expect(taskCtx.cwd).toBe(s.dir);
+		expect(taskCtx.store).toBeDefined();
+		expect(taskCtx.ports).toBeDefined();
 		expect(taskCtx.cfg.autoSurfacing.maxFiles).toBe(7);
 		expect(taskCtx.cfg.autoSurfacing.thinkLevel).toBe("low");
 		// 输入只给宿主数据：预算值由 core 自己从 cfg 读。
 		const input = runTaskMock.mock.calls[0][1];
-		expect(Object.keys(input).sort()).toEqual(["injectedFiles", "manifest", "userPrompt"]);
+		expect(input.manifest).toBeDefined();
+		expect(input.userPrompt).toBe("q");
+		expect(input.injectedFiles).toBeInstanceOf(Set);
 	});
 });

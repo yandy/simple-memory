@@ -160,9 +160,8 @@ export function indexInjectionCapacity(
 /**
  * 注入用的索引值：读索引 → 截断 → 净化。
  *
- * **不再自己加 `# Memory Index\n` 前缀**：v1 的索引快照函数会补一份头部，而 v2 的
- * `MEMORY.md` 由 `rebuildIndex`（默认头部就是 `# Memory Index`）写入 —— 再补一次
- * 注入文本里就有两份标题。
+ * **不要自己加 `# Memory Index\n` 前缀**：`MEMORY.md` 由 `rebuildIndex` 写入，默认头部就是
+ * `# Memory Index`；再补一次，注入文本里就有两份标题。
  *
  * 空索引返回 `""`，而调用方仍要把这个 `""` **无条件**写进宿主的 section：省略该键通常等于
  * 告诉宿主「这个 section 不该存在」，索引会被从 system prompt 里静默删除。
@@ -178,7 +177,7 @@ export async function buildIndexSection(store: MemoryStore, maxLines: number, ma
 	return sanitizeForInjection(content);
 }
 
-/** 侧查询清单的一行 = 一条 entry（v1 是一个 topic 文件）。 */
+/** 侧查询清单的一行 = 一条 entry。 */
 export interface EntryManifest {
 	file: string;
 	name: string;
@@ -187,15 +186,13 @@ export interface EntryManifest {
 	modified: string;
 }
 
-/** 清单总预算（字符）。v1 把每条 description 硬切成 80 字符，v2 改为按清单长度均分。 */
+/** 清单总预算（字符），按清单长度均分给各条 description。 */
 export const SIDE_QUERY_MANIFEST_CHARS = 4000;
 /** 均分的下限：清单再长，每条也至少留 80 字符，否则侧查询没有判别依据。 */
 export const SIDE_QUERY_MIN_DESC_CHARS = 80;
 /**
- * 清单条数上限。恢复了 v1 的界：v1 的候选集合就是 MEMORY.md 索引本身，而索引有
- * `memIndexMaxLines`（默认 200）行上限，所以侧查询看到的条目天然有界。v2 改成扫描目录后
- * 清单会随目录无限增长，而 `buildSideQueryTask` 每行都要带 description —— 不封顶会把 prompt
- * 和每轮迭代开销一起拉爆。200 与索引上限同量级。
+ * 清单条数上限。候选来自扫描目录，可能随目录无限增长，而 `buildSideQueryTask` 每行都要带
+ * description；不封顶会把 prompt 和每轮迭代开销一起拉爆。200 与 `memIndexMaxLines` 的默认上限同量级。
  */
 export const SIDE_QUERY_MAX_ENTRIES = 200;
 
@@ -226,7 +223,7 @@ export async function renderSurfacedEntries(
 	let totalBytes = 0;
 
 	for (const file of selectedFiles) {
-		// 经 store 读：v2 的注入单位是 entry 的**正文**，不是整个文件（frontmatter 不进上下文）。
+		// 经 store 读：注入单位是 entry 的**正文**，不是整个文件（frontmatter 不进上下文）。
 		const entry = await store.readEntry(file);
 		if (!entry) continue;
 		const { content } = truncateForInjection(entry.body, 999999, maxEntryBytes);

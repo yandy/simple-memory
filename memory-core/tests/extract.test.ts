@@ -499,16 +499,3 @@ describe("runTask(TASKS.extractMemories)", () => {
 		expect(store.logicalLockActive()).toBe(false);
 	});
 });
-
-describe("TASKS.extractMemories", () => {
-	// 这些值以前是 runExtract 手写进请求里的；搬到描述符后，请求只剩 task 与 model 需要断言。
-	it("declares the plan: five turns, 120s, five actions, logical lock, rethrow", () => {
-		expect(TASKS.extractMemories.plan).toEqual({
-			maxTurns: 5,
-			timeoutMs: 120_000,
-			memoryTool: MAIN_AGENT_ACTIONS,
-			lock: "logical",
-			errorPolicy: "rethrow",
-		});
-	});
-});

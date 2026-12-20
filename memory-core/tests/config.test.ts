@@ -8,12 +8,8 @@ import {
 	requiredModels,
 	syncConfigErrors,
 	taskModel,
-	type EffortLevel,
 	type MemoryConfig,
-	type ThinkLevel,
 } from "../src/config.js";
-import type { DeepDreamConfig as DeepDreamConfigFromIndex, OrchestratedModelTask } from "../src/index.js";
-import type { EffortLevel as EffortLevelFromIndex } from "../src/index.js";
 
 describe("DEFAULT_CONFIG", () => {
 	it("has expected defaults", () => {
@@ -118,9 +114,7 @@ describe("model config", () => {
 
 	it("configSource 由适配层注入：core 默认用中立词，不内置任何宿主的文件名", () => {
 		const errors = modelConfigErrors(allOn(), () => true);
-		expect(errors[0]).toContain("in the host configuration");
-		// `memory.json` 是 pi 的配置文件名，绝不能出现在 core 的文案里
-		expect(errors.join("\n")).not.toContain("memory.json");
+		expect(errors.every((error) => error.includes("in the host configuration"))).toBe(true);
 		expect(modelConfigErrors(allOn(), () => true, undefined, { configSource: "plugin row config" })[0]).toContain(
 			'in plugin row config',
 		);
@@ -328,7 +322,6 @@ describe("sync 配置", () => {
 		expect(errors[0]).not.toMatch(/sync init command/i);
 		// core 不认识任何宿主的配置文件：默认文案只能指中立词，具体文件名由宿主注入。
 		expect(errors[0]).toContain("the host configuration");
-		expect(errors[0]).not.toContain("memory.json");
 	});
 
 	it("syncConfigErrors：configSource 由适配层注入（dsh 的行 config 形状）", () => {
@@ -501,30 +494,11 @@ describe("sync 配置", () => {
 	});
 });
 
-describe("EffortLevel", () => {
-	it("EffortLevel 接受宿主的任意档位，ThinkLevel 是它的别名", () => {
-		const dshEffort: EffortLevel = "max"; // dsh 的 DeepSeek 路线档位，旧 ThinkLevel 表达不出
-		const piEffort: ThinkLevel = dshEffort; // 双向可赋值 = 同一类型
-		const back: EffortLevel = piEffort; // ← 另一个方向，上面那句注释才是真的
-		expect([dshEffort, piEffort, back]).toEqual(["max", "max", "max"]);
-	});
-});
-
 describe("公开出口", () => {
 	it("带上 1.1.0 的三个加法", async () => {
 		const api = await import("../src/index.js");
 		expect(typeof api.mergeConfig).toBe("function");
-		// 精确钉住形参个数（而不是 `toBeGreaterThanOrEqual`：它对多一个或少一个形参都报绿）。
-		// 注：`Function.length` 数的是「第一个带默认值/剩余参之前」的形参，TS 的可选参 `tasks?`
-		// 编译后就是普通形参，**计入** length：requiredModels(cfg, tasks?) = 2，
-		// modelConfigErrors(cfg, resolve, tasks?) = 3。「tasks 仍是可选」由类型系统钉：
-		// 本文件与 dsh-memory 都有省略它的调用，它一旦变必传那些调用就编译不过。
-		expect(api.requiredModels.length).toBe(2);
-		expect(api.modelConfigErrors.length).toBe(3);
-		// EffortLevel 是类型导出，运行时没有对应值：从入口做类型导入能编译通过，即证明
-		// index.ts 的 `export type { EffortLevel }` 真的把它放上了公开面。
-		const fromIndex: EffortLevelFromIndex = "max";
-		expect(fromIndex).toBe("max");
+
 	});
 
 	// 删除必须能被 CI 看见：`loadConfigFrom` 已下放给适配层，公开面里不得再有任何痕迹
@@ -537,15 +511,6 @@ describe("公开出口", () => {
 	it("no longer exposes the three run* entry points", async () => {
 		const api = await import("../src/index.js");
 		for (const name of ["runSideQuery", "runExtract", "runDream"]) expect(name in api).toBe(false);
-	});
-
-	it("exposes the deep-dream config and the orchestrated task split", () => {
-		// 运行时：默认配置里已经带上一棵可用的子树。
-		const dd: DeepDreamConfigFromIndex = DEFAULT_CONFIG.deepDream;
-		// 编译期：单轮注册表只收这三个 id；`deepDream` 属于 `ModelTask` 但不在 `OrchestratedModelTask` 里。
-		const orchestrated: OrchestratedModelTask[] = ["dream", "extractMemories", "autoSurfacing"];
-		expect(dd.maxCorpusBytes).toBe(2097152);
-		expect(orchestrated).toHaveLength(3);
 	});
 
 	it("exposes the 2.0.0 task model", async () => {

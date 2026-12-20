@@ -321,7 +321,7 @@ export interface GitSyncBackendOptions {
 	/** 远端分支名。 */
 	branch: string;
 	/**
-	 * 可选：错误文案里点名的配置来源（例如 `memory.json`）。不传时用中立的 `HOST_CONFIG_SOURCE` ——
+	 * 可选：错误文案里点名的配置来源（例如 `host configuration`）。不传时用中立的 `HOST_CONFIG_SOURCE` ——
 	 * core 不认识任何宿主的配置文件。
 	 */
 	configSource?: string;
@@ -335,7 +335,7 @@ export function createGitSyncBackend(options: GitSyncBackendOptions): SyncBacken
 	const memoryRoot = resolve(options.memoryRoot);
 	const { remote, branch } = options;
 	const repoDir = join(syncRoot, "repo");
-	/** 错误文案里点名的配置来源：宿主的叫法由它注入，core 不内置 `memory.json` 这类宿主词汇。 */
+	/** 错误文案里点名的配置来源：宿主的叫法由它注入，core 不内置具体宿主词汇。 */
 	const configSource = options.configSource ?? HOST_CONFIG_SOURCE;
 
 	/** 在指定暂存仓库里跑 git；init 的 staging 与已发布 repo 共用同一组命令助手。 */

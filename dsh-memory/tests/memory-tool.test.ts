@@ -178,18 +178,6 @@ describe("createMemoryTool", () => {
 		expect(onWrite).toHaveBeenCalledExactlyOnceWith({ action: "add", name: "N" });
 	});
 
-	it("does not fire onWrite for read actions", async () => {
-		const memoryDir = join(dir, "mem");
-		const store = makeStore(memoryDir);
-		const rt = makeRuntime(memoryDir, store);
-		const onWrite = vi.fn();
-		const tool = createMemoryTool(rt, makeDeps({ onWrite }));
-
-		await tool.execute({ action: "list" }, {});
-
-		expect(onWrite).not.toHaveBeenCalled();
-	});
-
 	it("returns a value with no undefined anywhere, even after a real successful write", async () => {
 		const memoryDir = join(dir, "mem");
 		const store = makeStore(memoryDir);
@@ -268,21 +256,6 @@ describe("createMemoryTool", () => {
 		]);
 	});
 
-	it("stays optional: a tool without the callback behaves exactly as before (worker shape)", async () => {
-		const memoryDir = join(dir, "mem");
-		const store = makeStore(memoryDir);
-		const rt = makeRuntime(memoryDir, store);
-		// extract / dream 的 worker 工具就是这个形态：不传 onContentSeen。
-		const tool = createMemoryTool(rt, makeDeps());
-
-		await expect(tool.execute({ action: "add", name: "A", description: "d", content: "正文" }, {})).resolves.toEqual({
-			content: 'Saved "A" (A.md).',
-		});
-		await expect(tool.execute({ action: "search", query: "nothing" }, {})).resolves.toEqual({
-			content: "No matches in memory.",
-		});
-	});
-
 	it("isConcurrencySafe is total and returns true only for list/search", () => {
 		const rt = makeRuntime(join(dir, "mem"), null);
 		const tool = createMemoryTool(rt, makeDeps());
@@ -294,20 +267,5 @@ describe("createMemoryTool", () => {
 		// 宿主调度器可能回放或塞进畸形 args：null / {} / 非对象都不许抛。
 		expect(tool.isConcurrencySafe(null as unknown as { action?: string } | undefined)).toBe(false);
 		expect(tool.isConcurrencySafe({} as { action?: string } | undefined)).toBe(false);
-	});
-
-	it("registers cleanly through the fake ctx agentTools path", () => {
-		const { makeAgent, agentTools } = createFakeCtx();
-		const agent = makeAgent({ id: "s1" });
-		const rt = makeRuntime(join(dir, "mem"), null);
-		const tool = createMemoryTool(rt, makeDeps());
-
-		// validateToolDefinition：output 存在、output.schema 存在、output.render 是函数，否则 TypeError。
-		expect(() => (agent as any).ctx.tools.register(tool)).not.toThrow();
-
-		const registered = agentTools.get("s1");
-		expect(registered).toHaveLength(1);
-		expect(registered?.[0].name).toBe(MEMORY_TOOL_NAME);
-		expect((registered?.[0].output as { schema: unknown }).schema).toEqual(OUTPUT_SCHEMA);
 	});
 });

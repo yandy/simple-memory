@@ -36,8 +36,8 @@ export interface AutoSurfacingConfig {
 	maxFiles: number;
 	/**
 	 * 单条 entry 注入正文的字节上限。
-	 * v1 叫 `maxTopicBytes`（一个 topic 文件含多个 `##` 条目）；v2 一个 entry 一个文件，故改名。
-	 * **旧键不再生效**（`deepMerge` 会把它挂到对象上，但没有任何代码读它）。
+	 * 一个 entry 一个文件；旧键 `maxTopicBytes` **不再生效**（`deepMerge` 会把它挂到对象上，
+	 * 但没有任何代码读它）。
 	 */
 	maxEntryBytes: number;
 	maxInjectionBytes: number;
@@ -148,7 +148,7 @@ export interface MemoryConfig {
 	/**
 	 * dream 任务本身：模型、思考档位、会话落盘。
 	 * 触发它的**策略**（隔多少个会话 / 多少小时后提醒）是宿主知识，**不**在这里 —— 需要它的适配层
-	 * 自己持有（pi 的 `PiHostConfig`），dsh 没有这套策略。
+	 * 自己持有，不收进共享配置。
 	 */
 	dream: {
 		model?: string;
@@ -181,7 +181,7 @@ export const DEFAULT_CONFIG: MemoryConfig = {
 	memoryDir: defaultMemoryRoot(),
 	memIndexMaxLines: 200,
 	memIndexMaxBytes: 25600,
-	// 注入口径独立于写入口径（v2.3.0 起）：窗口只取索引**最新**的 50 行。
+	// 注入口径独立于写入口径：窗口只取索引**最新**的 50 行。
 	// 16384 B ≈ 50 条中文索引行的实测上界（本机样本 221–321 B/行），保证「行数」才是真正生效的上限。
 	memIndexInjectMaxLines: 50,
 	memIndexInjectMaxBytes: 16384,
@@ -260,11 +260,9 @@ const MODEL_TASK_ORDER: readonly ModelTask[] = ["dream", "deepDream", "extractMe
  * `deepDream` 是**手动任务**，也是唯一没有 `enabled` 的一项：它只在 `tasks` **显式**包含它时
  * 进入集合（`["deepDream"]` 即按需校验），省略 `tasks` 时永不加入。
  *
- * 缺省路径上**不是**逐字不变，唯一的例外（实现期已裁定）：`deepMerge` 会把用户写的
- * `"extractMemories": null` / `"autoSurfacing": null` 原样带进来，旧实现直接读 `.enabled` 会抛
- * `TypeError`，现在按 falsy 跳过该任务。这与 `taskModel` 对 `"dream": null` 的既有防御同一取向：
- * 配置读不懂时应给出「该任务关闭 / 没有模型」这种可读结果，而不是把启动校验变成一句看不懂的
- * 初始化失败。
+ * `deepMerge` 会把用户写的 `"extractMemories": null` / `"autoSurfacing": null` 原样带进来；
+ * 读取处按 falsy 跳过该任务。这与 `taskModel` 对 `"dream": null` 的防御同一取向：配置读不懂时
+ * 应给出「该任务关闭 / 没有模型」这种可读结果，而不是让启动校验抛出难懂的初始化异常。
  */
 export function requiredModels(
 	cfg: MemoryConfig,
@@ -289,7 +287,7 @@ export function requiredModels(
 /**
  * 宿主配置来源的**中立**称呼。
  *
- * core 不认识任何宿主的配置文件（`memory.json`、cordis 行 config 都不在本包的词汇里），所以
+ * core 不认识宿主配置的文件名或载体，所以
  * 「该去哪儿改」类错误默认指向这个短语；适配层在自己的出口传 `configSource`，把它换成用户真正
  * 看得见的名字。这样 core 里不会出现宿主专有的文件名，宿主也不必靠反向 `replaceAll` 打补丁。
  *
@@ -512,8 +510,7 @@ export function mergeConfig(base: MemoryConfig, overlay: unknown): MemoryConfig 
  * XDG 数据根：`$XDG_DATA_HOME/simple-memory`，未设置（或不是绝对路径）时 `<home>/.local/share/simple-memory`。
  *
  * 单独抽出来，是因为它有多个身份而不是 `defaultMemoryRoot` 的细节：非 Windows 平台的默认根，
- * 以及「上一版的数据根」（Windows 上今天还在 `$XDG_DATA_HOME/simple-memory` 或
- * `~/.local/share/simple-memory` 的人）。需要指出旧目录的地方都得用这一份公式，不能在别处抄一遍。
+ * 以及 Windows 旧数据根的定位。需要指出旧目录的地方都得用这一份公式，不能在别处抄一遍。
  *
  * `XDG_DATA_HOME` 是相对路径时按规范忽略：相对根会让「哪个项目用哪个目录」取决于 cwd，共享就失效了。
  * `env` 与 `home` 做成参数是为了可单测（沿用 `store/paths.ts` 的注入缝风格）。

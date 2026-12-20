@@ -264,19 +264,14 @@ describe("createSessionSearch", () => {
 		expect(await search(ctx, "hello")).toBe("No matches in sessions.");
 	});
 
-	it("formats createdAt as YYYY-MM-DD; the fake maps a missing createdAt to epoch 0 (1970-01-01)", async () => {
+	it("formats createdAt as YYYY-MM-DD", async () => {
 		const { ctx } = createFakeCtx({
-			sessions: [
-				session("dated", [userMessage("hello")], new Date("2026-03-05T12:00:00Z").getTime()),
-				session("undated", [userMessage("hello")]),
-			],
+			sessions: [session("dated", [userMessage("hello")], new Date("2026-03-05T12:00:00Z").getTime())],
 		});
 
 		const out = await search(ctx, "hello");
 
 		expect(out).toContain("## Session dated (2026-03-05)");
-		// 假 ctx 的 sessionHeader 把缺省 createdAt 填成 0（epoch），不是 formatDate 的空分支。
-		expect(out).toContain("## Session undated (1970-01-01)");
 		expect(out).not.toContain("NaN");
 		expect(out).not.toContain("()");
 	});

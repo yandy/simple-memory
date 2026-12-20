@@ -37,7 +37,7 @@ const USER_PROMPT_MAX_CHARS = 4000;
  *    收进新的真人输入（steering / 排队 follow-up），那种情况下这条召回属于**前一条** prompt，
  *    第 1 道闸是哑的（turn 没变），只有按 prompt 校验才能把结果扣在正确的输入上。
  *
- * 另外还有两道**同步门**（spec Finding 1）：侧查询在飞时主 agent 可能在同轮用 `memory` 工具改 store
+ * 另外还有两道**同步门**：侧查询在飞时主 agent 可能在同轮用 `memory` 工具改 store
  * （`remove` / `replace`）或读到其中某个文件的正文（`search`）。两种情况下这份 recall 都已经过时，
  * 消费前比对 `store.generation`（写入代数）与去重集合交集，任何一项变化就整份作废。
  *
@@ -126,19 +126,11 @@ export function humanPromptText(messages: Array<{ source?: { kind?: string }; co
  *
  * `form: "notice"` + 短 `summary` 对齐 pi 的 `display: false` + 一行 "Recalled: N entries"。
  *
- * **前提（宿主声明支持，但真宿主行为待端到端任务确认）**：`form` 是「同一份模型可见内容」之上的
- * **语义**呈现轴，不改变 `content` 进模型的事实 —— `message.d.ts:127` 把 `MessageBase.content` 定为
- * "Exact model-facing blocks"（模型看到的就是 content）；`ContextForm` 的词汇是 "SEMANTIC, never
- * visual … a consumer decides what that looks like"（`message.d.ts:39-41`），`notice` 只额外要求一行
- * `summary`（"shown without expanding the row"，`message.d.ts:86-88`），并不折叠 content。单测只能
- * 钉住「消息的 content 含完整正文、summary 是短摘要」，无法证明真宿主把 notice 的 content 喂给模型，
- * 所以真宿主确认仍排在后一个任务。
+ * `notice` 的语义是展示时不展开行，但 `content` 仍是模型可见正文。单测只能钉住 content 与 summary，
+ * 真宿主是否照此呈现仍需端到端确认。
  *
- * **若实测发现 `notice` 会藏起正文**，退回 `form: "recall"`（`message.d.ts:57-58`，"Material lifted
- * out of another session's log"，语义正是「从别的会话日志里拎出来的材料」）或干脆**省略 `form`**
- * （`message.d.ts:72-73` 与 `:76` 的 `{ form?: never }`：undeclared context 是文档默认）。**不要退回
- * `form: "snapshot"`**：snapshot 意味着「同一生产者较新的快照**取代**较早的」（`message.d.ts:51-52`）
- * 且**必须**带 `sections` 字段（`message.d.ts:82-84`），与逐轮**累加**的召回消息语义不合。
+ * 若实测发现 `notice` 会藏起正文，可改用 `recall` 或省略 `form`；不要用 `snapshot`：它表示新快照
+ * 取代旧快照且必须带 `sections`，与逐轮累加的召回消息语义不合。
  */
 export function createRecallMessage(content: string, count: number): UserMessageLike {
 	return {

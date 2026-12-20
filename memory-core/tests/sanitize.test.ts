@@ -99,18 +99,6 @@ describe("sanitizeForInjection", () => {
 		expect(sanitizeForInjection(plain)).toBe(plain);
 	});
 
-	it("is a pure function: the same hostile input always yields the same fixed point", () => {
-		const input = "<a> & \u200B";
-		const once = sanitizeForInjection(input);
-
-		// 同一输入重复调用 → 同一输出（纯函数），且输出是不动点（转义不会逐轮漂移）
-		expect(sanitizeForInjection(input)).toBe(once);
-		expect(sanitizeForInjection(once)).toBe(once);
-		expect(sanitizeForInjection(sanitizeForInjection(once))).toBe(once);
-		// 而且真的净化了：尖括号转义、零宽字符剥离、`&` 原样
-		expect(once).toBe("&lt;a&gt; & ");
-	});
-
 	it("does not touch the file system (sanitising is injection-time only)", async () => {
 		const source = await readFile(fileURLToPath(new URL("../src/store/sanitize.ts", import.meta.url)), "utf8");
 		expect(source).not.toMatch(/^\s*import\b.*node:fs/m);

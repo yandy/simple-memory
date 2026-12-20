@@ -155,9 +155,9 @@ async function acquireOnce(lockPath: string, info: LockInfo): Promise<AcquireOut
  * 原子获取：`open(lockPath, "wx")`（POSIX 的 `O_CREAT|O_EXCL`、Windows 的 `CREATE_NEW`、
  * SMB2 的 `FILE_CREATE`）保证只有一个进程能建立锁文件，建立后**立即**写入完整的持有者记录。
  *
- * 与旧实现的差别：旧实现先把记录写进同目录的临时文件、再 `link` 到锁路径，因而内容原子出现；
- * 但 `link` **只支持 NTFS**（ReFS、部分网络共享与云盘目录都不支持），在那些卷上整把锁取不到
- * → 记忆完全不可写。`open(wx)` 的**建立**在任意卷上都原子 —— 原子的只是
+ * 先写临时文件再 `link` 的方案能让内容原子出现，但 `link` **只支持 NTFS**（ReFS、部分网络共享
+ * 与云盘目录都不支持），在那些卷上整把锁取不到，记忆会完全不可写。`open(wx)` 的**建立**在
+ * 任意卷上都原子 —— 原子的只是
  * 「谁建了这个文件」，**不是记录内容**：内容随后才写，于是有「文件已建立、内容未写入」的极短
  * 窗口，由读取侧的 `empty` 态与宿主的显式 unlock 入口兜底。
  */

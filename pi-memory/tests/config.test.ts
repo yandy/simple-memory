@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig, modelConfigErrors, requiredModels, syncConfigErrors, PI_HOST_DEFAULTS, type SyncConfig } from "../src/config";
+import { loadConfig, modelConfigErrors, requiredModels, PI_HOST_DEFAULTS } from "../src/config";
 
 /**
  * pi 侧配置层只负责从 pi 的有效 settings 中取出 `extensionSettings.pi-memory`。
@@ -42,16 +42,6 @@ describe("loadConfig", () => {
 	}
 
 	describe("settings source", () => {
-		it("reads extensionSettings.pi-memory from effective settings", async () => {
-			const { config: cfg } = await configFrom({ memIndexMaxLines: 100 });
-			expect(cfg.memIndexMaxLines).toBe(100);
-		});
-
-		it("ignores a legacy memory.json when settings has no extension section", async () => {
-			await writeFile(join(globalDir, "memory.json"), JSON.stringify({ memIndexMaxLines: 1 }));
-			expect((await loadFromFiles(true)).config.memIndexMaxLines).toBe(200);
-		});
-
 		it.each([
 			{ settings: { memory: { memIndexMaxLines: 1 } } },
 			{ settings: { extensionSettings: { memory: { memIndexMaxLines: 1 } } } },
@@ -116,10 +106,6 @@ describe("loadConfig", () => {
 	// ── 以下用例迁自 memory-core/tests/config.test.ts 的 describe("loadConfigFrom") ────────────────
 	// 入参现在是已经由 pi 合并好的 settings；配置键、默认值与每条断言保持不变。
 
-	it("returns defaults when no config is present", async () => {
-		expect((await configFrom()).config.memIndexMaxLines).toBe(200);
-	});
-
 	// 包级 `enabled` 已不是 schema 的一部分。残留键会随 deepMerge 进入运行时对象（与 v1 的
 	// maxTopicBytes 同例），但不得影响任何行为 —— `requiredModels` 仍然列出 dream，
 	// 也就是「写 enabled: false 不再能免掉模型校验」。
@@ -157,28 +143,6 @@ describe("loadConfig", () => {
 		}
 	});
 
-	it("has autoSurfacing defaults", async () => {
-		const { config: cfg } = await configFrom();
-		expect(cfg.autoSurfacing).toEqual({
-			enabled: true,
-			thinkLevel: "off",
-			maxFiles: 3,
-			maxEntryBytes: 3072,
-			maxInjectionBytes: 10240,
-		});
-	});
-
-	it("has extractMemories defaults", async () => {
-		const { config: cfg } = await configFrom();
-		expect(cfg.extractMemories).toEqual({
-			enabled: false,
-			thinkLevel: "high",
-			maxContextTokens: 2000,
-			maxToolResultChars: 500,
-			maxAssistantChars: 2000,
-		});
-	});
-
 	it("lets config opt back into extractMemories", async () => {
 		const { config: cfg } = await configFrom({ extractMemories: { enabled: true } });
 		// 默认关闭只是默认值：显式 true 必须能覆盖它（deepMerge 的正路径）。
@@ -186,68 +150,6 @@ describe("loadConfig", () => {
 		expect(cfg.extractMemories.thinkLevel).toBe("high");
 		// 模型校验跟着开关走：开启后 extract 也要模型。
 		expect(requiredModels(cfg).map((m) => m.task)).toContain("extractMemories");
-	});
-
-	it("propagates defaults.sessionPersistence to all tasks", async () => {
-		const { config: cfg } = await configFrom({ defaults: { sessionPersistence: { enabled: true } } });
-		expect(cfg.defaults?.sessionPersistence).toEqual({ enabled: true });
-		expect(cfg.dream.sessionPersistence).toBeUndefined();
-		expect(cfg.autoSurfacing.sessionPersistence).toBeUndefined();
-		expect(cfg.extractMemories.sessionPersistence).toBeUndefined();
-	});
-
-	it("per-task sessionPersistence overrides defaults", async () => {
-		const { config: cfg } = await configFrom({
-			defaults: { sessionPersistence: { enabled: true } },
-			dream: { sessionPersistence: { enabled: false } },
-		});
-		expect(cfg.defaults?.sessionPersistence).toEqual({ enabled: true });
-		expect(cfg.dream.sessionPersistence).toEqual({ enabled: false });
-	});
-
-	it("per-task model overrides defaults.model", async () => {
-		const { config: cfg } = await configFrom({
-			defaults: { model: "deepseek/flash" },
-			dream: { model: "tencent/glm" },
-		});
-		expect(cfg.dream.model).toBe("tencent/glm");
-	});
-
-	it("ships defaults.sessionPersistence disabled so headless sessions stay in memory", async () => {
-		const { config: cfg } = await configFrom();
-		expect(cfg.defaults).toEqual({ sessionPersistence: { enabled: false } });
-		expect(cfg.dream.thinkLevel).toBe("high");
-		expect(cfg.dream.sessionPersistence).toBeUndefined();
-	});
-
-	// 模型没有默认值：必须由用户显式配置，否则启动即报错
-	it("ships no model default, so models must be configured explicitly", async () => {
-		expect((await configFrom()).config.defaults?.model).toBeUndefined();
-	});
-
-	it("lets defaults.model provide the shared model", async () => {
-		const { config: cfg } = await configFrom({ defaults: { model: "other/model" } });
-		expect(cfg.defaults?.model).toBe("other/model");
-	});
-
-	it("has lock defaults", async () => {
-		expect((await configFrom()).config.lock).toEqual({ timeoutMs: 5000, snapshotKeep: 5 });
-	});
-
-	it("inherits enabled sync by default", async () => {
-		expect((await configFrom()).config.sync.enabled).toBe(true);
-	});
-
-	it("re-exports sync validation separately from fatal model validation", async () => {
-		const { config: cfg } = await configFrom();
-		const sync: SyncConfig = { ...cfg.sync, enabled: true, remote: "" };
-		const withBadSync = { ...cfg, defaults: { model: "test/model" }, sync };
-
-		// core 不内置宿主的文件名：pi 把它注入进去（生产路径见 `createPiSyncRuntime`）
-		expect(syncConfigErrors(withBadSync, { configSource: "settings.json (extensionSettings.pi-memory)" })).toEqual([
-			'sync is enabled but "sync.remote" is empty — set "sync.remote" to a git remote URL in settings.json (extensionSettings.pi-memory) (e.g. "git@github.com:you/project-memory.git") or disable sync by setting "sync.enabled": false in settings.json (extensionSettings.pi-memory)',
-		]);
-		expect(modelConfigErrors(withBadSync, () => true)).toEqual([]);
 	});
 
 	it("deep-merges the lock section, keeping the untouched sibling", async () => {

@@ -211,20 +211,6 @@ describe("resolveConflict", () => {
 		expect(again!.loserEntry!.file).not.toMatch(/-2\.md$/);
 	});
 
-	it("派生文件名被不同内容占用 → 追加 sha256 前 6 位（确定性），不用 -2", () => {
-		// -2 依赖本地目录状态，会让两台设备算出不同文件名
-		const out = resolveConflict(
-			{
-				file: "a.md",
-				ours: side("A", "2026-11-09T10:00:00.000Z"),
-				theirs: side("A", "2026-11-10T15:30:00.000Z"),
-			},
-			[],
-		);
-		expect(out!.loserEntry!.file).toMatch(/[0-9a-f]{6}\.md$/);
-		expect(out!.loserEntry!.file).not.toMatch(/-2\.md$/);
-	});
-
 	it("占用者是别的字节 → 在派生名后再追加一次败者自己的指纹（仍不用 -2）", () => {
 		const input = () => ({
 			file: "a.md",

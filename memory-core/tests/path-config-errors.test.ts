@@ -99,6 +99,5 @@ describe("pathConfigErrors", () => {
 	it("names the injected config source instead of a host file name", () => {
 		const errors = pathConfigErrors(configWith("E:/shared/pi-memory"), "linux", { configSource: "plugin row config" });
 		expect(errors[0]).toContain("plugin row config");
-		expect(errors[0]).not.toContain("memory.json");
 	});
 });

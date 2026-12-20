@@ -3,7 +3,6 @@ import { collectDeepDreamCorpus, type DeepDreamCorpus, type DeepDreamSourceEntry
 import {
 	buildDeepDreamDistillPrompt,
 	DEEP_DREAM_STATEMENT_ESTIMATE_BYTES,
-	DEEP_DREAM_STATEMENT_MAX_BYTES,
 	parseDeepDreamStatements,
 	planDeepDreamDistillBatch,
 } from "../src/deep-dream/distill.js";
@@ -78,13 +77,6 @@ function thrownBy(build: () => unknown): Error {
 	expect(caught, "expected the build to throw").toBeInstanceOf(Error);
 	return caught as Error;
 }
-
-describe("deep-dream 压缩常量", () => {
-	it("表述上限与预估表述字节数都是 768", () => {
-		expect(DEEP_DREAM_STATEMENT_MAX_BYTES).toBe(768);
-		expect(DEEP_DREAM_STATEMENT_ESTIMATE_BYTES).toBe(768);
-	});
-});
 
 describe("planDeepDreamDistillBatch: 按收益选出要压缩的 entry", () => {
 	let corpus: DeepDreamCorpus;

@@ -95,7 +95,7 @@ const DISTILLED_REVIEW_VIEW_NOTE =
 /**
  * 视图说明块，插在语料章节标题之前，并以空行与标题隔开。
  *
- * 视图里没有压缩 entry 时返回空数组：全量模式的 prompt 一个字都不多，与引入视图之前逐字节相同。
+ * 视图里没有压缩 entry 时返回空数组：全量模式不增加任何 prompt 内容。
  * 只有真出现过的机制才需要解释，否则注明一个不存在的字段只会让模型去猜。
  */
 function viewNotes(view: DeepDreamView, review = false): string[] {
