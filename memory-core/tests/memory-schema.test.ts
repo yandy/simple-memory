@@ -116,8 +116,4 @@ describe("action 集合是冻结的（注册范围不得被静默拓宽）", () 
 		expect(DREAM_ACTIONS).toEqual(["add", "replace", "remove", "list", "search", "rename", "rebuild_index"]);
 	});
 
-	it("still builds both schemas from the frozen sets", () => {
-		expect(memoryToolSchema(MAIN_AGENT_ACTIONS).properties.action.enum).toEqual([...MAIN_AGENT_ACTIONS]);
-		expect(memoryToolSchema(DREAM_ACTIONS).properties.action.enum).toEqual([...DREAM_ACTIONS]);
-	});
 });

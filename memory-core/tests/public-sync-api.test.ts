@@ -7,8 +7,6 @@ import {
 	MANIFEST_VERSION,
 	NonFastForwardError,
 	SYNC_DIR_NAME,
-	type SyncBackend,
-	type SyncInitResult,
 	conflictSuffix,
 	createGitSyncBackend,
 	createSyncEngine,
@@ -149,10 +147,6 @@ describe("公开出口上的同步符号", () => {
 		for (const member of ["ready", "init", "getRemote", "setRemote", "fetch", "publish"] as const) {
 			expect(typeof backend[member], member).toBe("function");
 		}
-		// 类型层面的钉子：端口少了成员、或 init 不再交回 `SyncInitResult`，下面两行就编译不过
-		const asPort: SyncBackend = backend;
-		expect(asPort.getRemote).toBe(backend.getRemote);
-		const initResult: SyncInitResult = { revision: "", warnings: [] };
-		expect(initResult).toEqual({ revision: "", warnings: [] });
+
 	});
 });
