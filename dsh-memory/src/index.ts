@@ -143,9 +143,10 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 	/**
 	 * `agents` 服务：extract / dream 子会话的创建入口。
 	 *
-	 * 已知限制：在 `agent/turn-stopping` / `agent/status` 派发里创建子会话，可能因 owner 作用域
-	 * 已失活而抛 `cannot create effect on inactive context`。优先使用下方的 agent 作用域绑定；
-	 * 常驻子会话提前到 `agent/created` 创建。README 的「验证状态」记录了真机限制。
+	 * 已知限制（真机实测，未解决）：在 `agent/turn-stopping` / `agent/status` 派发里创建子会话会抛
+	 * `cannot create effect on inactive context`；插件作用域、agent 作用域、宏任务延迟三种写法都复现，
+	 * owner 的解析点未知。可行路径是在 `agent/created` 期间创建常驻 worker（见下方）。详见
+	 * `docs/reference/dsh-memory.zh.md` 的「子会话为什么是常驻 worker」。
 	 */
 	/** 插件作用域下的 `agents` 服务（兜底）。子会话优先用 agent 作用域的绑定，见 `agentAgents`。 */
 	const agents: AgentsLike = ctx.agents;
@@ -209,8 +210,8 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 	/**
 	 * sessionId → **agent 作用域**下的 `agents` 服务绑定。
 	 *
-	 * 用 `agent.ctx` 的绑定让 `create()` 的 owner 保持为存活的会话 agent，子会话也随 agent 回收；
-	 * 插件作用域的绑定在收口阶段可能指向已失活的调用方 fiber。
+	 * 用 `agent.ctx` 的绑定让 `create()` 的 owner 保持为会话 agent，子会话也随 agent 回收。
+	 * 它不能绕开 `turn-stopping` 派发里的 inactive-context 限制；常驻 worker 仍须在 `agent/created` 创建。
 	 */
 	const agentAgents = new Map<string, AgentsLike>();
 	/**
