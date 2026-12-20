@@ -141,18 +141,11 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 	/** 零工具端口：autoSurfacing 的侧查询（零工具是意图本身，不需要会话、不需要工具循环）。 */
 	const zeroToolHeadless = createDshHeadless(llm);
 	/**
-	 * 宿主 agent 注册表的结构化接缝。extract / dream 的子会话由它创建（`ctx.agents.create`）：
-	 * 这是 dsh 里唯一能拿到「带工具循环的会话」的公开入口。
-	 */
-	/**
-	 * `agents` 服务：子会话的唯一创建入口。
+	 * `agents` 服务：extract / dream 子会话的创建入口。
 	 *
-	 * **已知限制（真机实测，未解决）**：`AgentRegistry.create()` 用 `this.ctx` 作为子 agent 的
-	 * owner，而 cordis 的 traceable 机制把 `this.ctx` 解析成「访问服务时的调用方作用域」。
-	 * 在 `agent/turn-stopping` / `agent/status` 的派发里创建子会话会抛
-	 * `cannot create effect on inactive context`；同样调用在 `apply` 期间、以及 `agent/created`
-	 * 期间都是成功的。插件作用域绑定、agent 作用域（`agent.ctx.agents`）绑定、宏任务延迟三种写法
-	 * 都复现该错误，所以 owner 的解析点还没找到。README 的「验证状态」里写明了这条。
+	 * 已知限制：在 `agent/turn-stopping` / `agent/status` 派发里创建子会话，可能因 owner 作用域
+	 * 已失活而抛 `cannot create effect on inactive context`。优先使用下方的 agent 作用域绑定；
+	 * 常驻子会话提前到 `agent/created` 创建。README 的「验证状态」记录了真机限制。
 	 */
 	/** 插件作用域下的 `agents` 服务（兜底）。子会话优先用 agent 作用域的绑定，见 `agentAgents`。 */
 	const agents: AgentsLike = ctx.agents;
@@ -216,11 +209,8 @@ export async function apply(ctx: Context, config: unknown): Promise<() => void> 
 	/**
 	 * sessionId → **agent 作用域**下的 `agents` 服务绑定。
 	 *
-	 * 子会话必须通过它创建：cordis 的 traceable 机制会把 `create()` 的 owner 解析成「访问服务时的
-	 * 调用方作用域」。用插件作用域的 `ctx.agents` 在 `agent/turn-stopping` 里创建，owner 就是
-	 * **正在收口的那一轮**（fiber 已失活）→ 抛 `cannot create effect on inactive context`（真机实测：
-	 * 同样调用在 apply 期间、在 agent 作用域下都成功）。用 `agent.ctx` 的绑定，owner 是这条会话的
-	 * agent（活着），子会话也因此随 agent 一起被回收。
+	 * 用 `agent.ctx` 的绑定让 `create()` 的 owner 保持为存活的会话 agent，子会话也随 agent 回收；
+	 * 插件作用域的绑定在收口阶段可能指向已失活的调用方 fiber。
 	 */
 	const agentAgents = new Map<string, AgentsLike>();
 	/**
