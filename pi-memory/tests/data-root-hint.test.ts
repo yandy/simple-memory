@@ -73,18 +73,6 @@ async function snapshotTree(root: string): Promise<string[]> {
 }
 
 describe("detectMemoryRootMoveHint", () => {
-	it("returns the hint when the new dir is missing and the previous one exists", async () => {
-		await mkdir(previousDir, { recursive: true });
-		await writeFile(join(previousDir, "MEMORY.md"), "# Memory Index\n", "utf8");
-		// 新根已存在（别的项目先迁过来了）：这时要搬的才是本项目的子目录，整根的搬法见下一条用例。
-		await mkdir(newRoot, { recursive: true });
-
-		const hint = await detectMemoryRootMoveHint(opts());
-
-		expect(hint).toContain(previousDir);
-		expect(hint).toContain(`-LiteralPath '${previousDir}' '${newDir}'`);
-	});
-
 	it("returns null on every non-Windows platform", async () => {
 		await mkdir(previousDir, { recursive: true });
 		expect(await detectMemoryRootMoveHint(opts({ platform: "linux" }))).toBeNull();

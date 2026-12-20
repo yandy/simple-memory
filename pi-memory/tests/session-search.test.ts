@@ -57,7 +57,12 @@ describe("searchSessions", () => {
 		expect(res).toMatch(/no match/i);
 	});
 	it("skips non-message entries (headers, custom)", async () => {
-		const custom = jsonlLine({ type: "custom", customType: "x", data: { note: "deadlock noise" } });
+		const custom = jsonlLine({
+			type: "custom",
+			customType: "x",
+			data: { note: "deadlock noise" },
+			message: { role: "user", content: "deadlock noise" },
+		});
 		await writeFile(join(dir, "__sessions__", "s1.jsonl"), `{"type":"session","version":3,"id":"x","timestamp":"2026-06-28T00:00:00.000Z","cwd":"${dir}"}\n${custom}\n`);
 		const res = await searchSessions(dir, "deadlock", { maxSessions: 10, maxMatches: 5 });
 		expect(res).toMatch(/no match/i);

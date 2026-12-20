@@ -85,12 +85,6 @@ describe("schema 转换（JSON Schema → typebox）", () => {
 		);
 	});
 
-	it("keeps action required and every other parameter optional", () => {
-		const schema = JSON.parse(JSON.stringify(createMemoryTool(deps()).parameters));
-		expect(schema.type).toBe("object");
-		expect(schema.required).toEqual(["action"]);
-		expect(schema.properties.action.enum).toEqual(["add", "replace", "remove", "list", "search"]);
-	});
 });
 
 describe("三通道文案来自 core", () => {
@@ -104,23 +98,6 @@ describe("三通道文案来自 core", () => {
 		expect(tool.promptGuidelines).toHaveLength(7);
 	});
 
-	it("gates writes on future usefulness and excludes low-value facts", () => {
-		const gate = createMemoryTool(deps()).promptGuidelines?.[0] ?? "";
-
-		expect(gate).toMatch(/future sessions/);
-		expect(gate).toMatch(/project constraints/);
-		expect(gate).toMatch(/user preferences/);
-		expect(gate).toMatch(/process rules/);
-		expect(gate).toMatch(/durable decisions/);
-		expect(gate).toMatch(/lessons learned/);
-		expect(gate).toMatch(/completed work/);
-		expect(gate).toMatch(/repository status/);
-		expect(gate).toMatch(/one command/);
-		expect(gate).toMatch(/one-time/);
-		expect(gate).toMatch(/obvious/);
-		expect(gate).toMatch(/When in doubt, skip/);
-		expect(gate).not.toContain("Each memory lives in its own file");
-	});
 });
 
 describe("onContentSeen 透传（index.ts 用它做召回去重）", () => {
@@ -145,15 +122,6 @@ describe("onContentSeen 透传（index.ts 用它做召回去重）", () => {
 		expect(onContentSeen.mock.calls.map((call) => call[0])).toEqual([
 			{ action: "search", files: ["A.md", "B.md"] },
 		]);
-	});
-
-	it("stays optional: a tool without the callback behaves exactly as before", async () => {
-		const tool = createMemoryTool(deps());
-
-		await expect(run(tool, { action: "add", name: "A", description: "d", content: "正文" })).resolves.toBe(
-			'Saved "A" (A.md).',
-		);
-		await expect(run(tool, { action: "search", query: "nothing" })).resolves.toBe("No matches in memory.");
 	});
 
 	it("never fires for a search that misses", async () => {

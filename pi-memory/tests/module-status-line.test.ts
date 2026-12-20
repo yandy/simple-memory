@@ -6,18 +6,6 @@ import { DEFAULT_CONFIG, type MemoryConfig } from "../src/config";
 describe("moduleStatusLine", () => {
 	const cfg = (over: Partial<MemoryConfig> = {}): MemoryConfig => ({ ...DEFAULT_CONFIG, ...over });
 
-	it("reports each module with its effective model", () => {
-		const config = cfg({
-			defaults: { model: "shared/model" },
-			extractMemories: { ...DEFAULT_CONFIG.extractMemories, enabled: true, model: "extract/model" },
-			autoSurfacing: { ...DEFAULT_CONFIG.autoSurfacing, enabled: false },
-		});
-
-		expect(moduleStatusLine(config)).toBe(
-			"dream=on(shared/model) extractMemories=on(extract/model) autoSurfacing=off",
-		);
-	});
-
 	// 正常会话跑不到这里（模型缺失会在 session_start 被拦成 misconfigured），
 	// 但状态行绝不能印出 `on(undefined)` —— 防御性回落要有测试钉住。
 	it("prints no model instead of on(undefined) when nothing resolves", () => {

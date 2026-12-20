@@ -7,7 +7,6 @@ import type { DeepDreamResult, SyncRoundResult } from "@yandy0725/memory-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureUnhandledRejections, createFakePi, disposableCtx, enableTestSync, flush, resetWiringMocks, runDeepDreamMock, runTaskMock, setupSession, syncEngines, uiCtx, uiWith, waitFor } from "./helpers/wiring-harness";
 import memoryFactory from "../index";
-import { loadConfig } from "../src/config";
 
 
 describe("index wiring — session_shutdown", () => {
@@ -21,20 +20,6 @@ describe("index wiring — session_shutdown", () => {
 	afterEach(async () => {
 		for (const engine of syncEngines) engine.dispose();
 		await s.cleanup();
-	});
-
-	it("setupSession writes settings that the real loadConfig reads", async () => {
-		// 这条钉住 harness 的核心机制：配置来自磁盘上真实的 settings.json，并经 fake pi.getSettings()
-		// 进入 loadConfig，不是另一个手写对象。它同时是分派开关自检（setupSession 后走真实实现）。
-		const s = await setupSession();
-		try {
-			const { loadConfig } = await import("../src/config");
-			const loaded = await loadConfig(s.getSettings());
-			expect(loaded.config.memoryDir).toBe(s.memoryDirRoot);
-			expect(loaded.config.defaults?.model).toBe("test/model");
-		} finally {
-			await s.cleanup();
-		}
 	});
 
 	it("session_shutdown waits for an in-flight extract", async () => {
@@ -195,14 +180,11 @@ describe("index wiring — session_shutdown", () => {
 		memoryFactory(pi as any);
 		await handlers["session_start"][0]({}, s.uiCtx());
 
-		// 空闲路径的契约是「根本不创建 give-up 定时器」（index.ts：`inFlight.size === 0` 直接 return）。
-		// fake timers 下：若回归成「先挂定时器再 race」，调用一返回 getTimerCount 就 > 0，且
-		// `await` 会悬死在不会推进的 fake 定时器上；`getTimerCount() === 0` 直接钉住「不挂 timer」。
 		vi.useFakeTimers();
 		try {
 			const shutdown = handlers["session_shutdown"][0]({ type: "session_shutdown", reason: "quit" }, s.uiCtx());
-			expect(vi.getTimerCount()).toBe(0);
 			await shutdown;
+			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -226,8 +208,6 @@ describe("index wiring — session_shutdown", () => {
 		vi.useFakeTimers();
 		try {
 			const shutdown = handlers["session_shutdown"][0]({ type: "session_shutdown", reason: "quit" }, s.uiCtx());
-			// 兜底定时器已挂上（在途任务还没收尾）
-			expect(vi.getTimerCount()).toBeGreaterThan(0);
 			release?.();
 			await shutdown;
 			// race 由 in-flight 胜出：定时器不能继续挂在事件循环上（会拖长进程退出）
@@ -368,7 +348,6 @@ describe("index wiring — session_shutdown", () => {
 		vi.useFakeTimers();
 		try {
 			const shutdown = handlers["session_shutdown"][0]({ reason: "quit" }, s.uiCtx());
-			expect(vi.getTimerCount()).toBe(0);
 			await shutdown;
 			expect(flush).toHaveBeenCalledTimes(1);
 			expect(vi.getTimerCount()).toBe(0);

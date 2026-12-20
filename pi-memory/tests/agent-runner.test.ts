@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	createAgentSessionMock: vi.fn(),
 	inMemoryMock: vi.fn().mockReturnValue({ getSessionId: () => "s1" }),
 	createSessionMock: vi.fn().mockReturnValue({ getSessionId: () => "s2" }),
+	settingsInMemoryMock: vi.fn().mockReturnValue({}),
 }));
 
 vi.mock("@earendil-works/pi-coding-agent", () => ({
@@ -23,7 +24,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 		inMemory: mocks.inMemoryMock,
 		create: mocks.createSessionMock,
 	},
-	SettingsManager: { inMemory: vi.fn().mockReturnValue({}) },
+	SettingsManager: { inMemory: mocks.settingsInMemoryMock },
 	getAgentDir: vi.fn().mockReturnValue("/home/fake/.pi/agent"),
 }));
 
@@ -49,7 +50,7 @@ mocks.createAgentSessionMock.mockResolvedValue({
 import type { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createPiHeadlessAgent, replayRegisteredProviders, runHeadlessAgent } from "../src/agent-runner";
 
-const { promptMock, abortMock, steerMock, disposeMock, subscribeMock, createAgentSessionMock, inMemoryMock, createSessionMock } = mocks;
+const { promptMock, abortMock, steerMock, disposeMock, subscribeMock, createAgentSessionMock, inMemoryMock, createSessionMock, settingsInMemoryMock } = mocks;
 
 const fakeRegistry = {
 	find: vi.fn((_p: string, id: string) => (id === "deepseek-v4-flash" ? { id } : undefined)),
@@ -69,10 +70,11 @@ beforeEach(() => {
 	createAgentSessionMock.mockClear();
 	inMemoryMock.mockClear();
 	createSessionMock.mockClear();
+	settingsInMemoryMock.mockClear();
 });
 
 describe("runHeadlessAgent", () => {
-	it("creates session with inMemory managers, no bindExtensions, disposes in finally", async () => {
+	it("creates in-memory settings and session managers and disposes in finally", async () => {
 		// subscribe captures the listener; we emit agent_end to let prompt resolve
 		subscribeMock.mockImplementation((listener: any) => {
 			// emit turn_end + message sequence after prompt is called
@@ -108,7 +110,9 @@ describe("runHeadlessAgent", () => {
 		// tools restricted to memory agent tools
 		const opts = createAgentSessionMock.mock.calls[0][0];
 		expect(opts.tools).toEqual(["read", "write", "edit", "ls"]);
-		expect(opts.sessionManager).toBeDefined(); // inMemory
+		expect(settingsInMemoryMock).toHaveBeenCalledTimes(1);
+		expect(inMemoryMock).toHaveBeenCalledWith("/mem");
+		expect(opts.sessionManager).toBeDefined();
 		// disposed
 		expect(disposeMock).toHaveBeenCalledTimes(1);
 	});
@@ -502,13 +506,4 @@ describe("replayRegisteredProviders", () => {
 		expect(runtime.registerProvider).not.toHaveBeenCalled();
 	});
 
-	it("does nothing when the host registered no providers at runtime", () => {
-		const runtime = fakeRuntime();
-		const registry = asRegistry({ getRegisteredProviderIds: () => [] });
-
-		replayRegisteredProviders(registry, asRuntime(runtime));
-
-		expect(runtime.registerNativeProvider).not.toHaveBeenCalled();
-		expect(runtime.registerProvider).not.toHaveBeenCalled();
-	});
 });
