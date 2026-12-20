@@ -17,7 +17,7 @@ import type { CommandDeps } from "../src/commands.js";
 import { createDshSyncRuntime } from "../src/sync.js";
 import type { DshSyncRuntime, DshSyncSession } from "../src/sync.js";
 import { SYNC_REMOTE_DRIFT_ERROR } from "../src/sync.js";
-import { renderSyncRound, renderSyncStatus, renderSyncSummary } from "../src/sync-view.js";
+import { renderSyncStatus, renderSyncSummary } from "../src/sync-view.js";
 import type { SessionMemoryRuntime } from "../src/store-registry.js";
 
 let dir: string;
@@ -221,7 +221,7 @@ describe("/memory sync commands", () => {
 		const cfg = config();
 		const failed = round({
 			ok: false,
-			skipped: { reason: "root lock is held" },
+			skipped: { reason: "root lock is held while fetching https://token-only@example.invalid/private" },
 			pulled: ["partial.md"],
 			rejected: [{ file: "bad.md", reason: "invalid" }],
 		});
@@ -235,9 +235,11 @@ describe("/memory sync commands", () => {
 		expect(refresh).toHaveBeenCalledWith(rt);
 		expect(result.kind).toBe("error");
 		expect(result.text).toContain("root lock is held");
+		expect(result.text).toContain("https://***@example.invalid/private");
+		expect(result.text).not.toContain("token-only");
 		expect(result.text).toContain("partial.md");
 		expect(result.text).toContain("bad.md: invalid");
-		expect(state.errors).toContain("root lock is held");
+		expect(state.errors.join("\n")).toContain("root lock is held");
 	});
 
 	it("changes origin without exposing credentials and says the row config was not modified", async () => {

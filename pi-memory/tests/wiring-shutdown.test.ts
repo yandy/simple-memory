@@ -336,7 +336,7 @@ describe("index wiring — session_shutdown", () => {
 		expect(flush).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not create a give-up timer for an idle engine whose flush is already clean", async () => {
+	it("leaves no give-up timer behind for an idle engine whose flush is already clean", async () => {
 		await enableTestSync(s);
 		const { pi, handlers } = createFakePi();
 		memoryFactory(pi as any);
